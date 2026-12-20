@@ -30,6 +30,7 @@ local DEFAULT_RULE_SOURCES = {
 api.set_default_cbi()
 
 m = Map()
+m:appendTemplate("/cbi/workspace_tabs", { ws_domain = "shunt", ws_active = "rule" })
 
 local function clean_text(text)
 	if not text then return "" end

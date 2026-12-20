@@ -1765,7 +1765,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.type = 'sing-box'
 			result.protocol = "snell"
 		else
-			log("跳过 Snell 节点，因未安装 Snell 核心程序 Sing-box 1.14。")
+			log("跳过 Snell 节点，因未安装 Sing-Box 核心程序 (最低要求 1.14.0+)。")
 			return nil
 		end
 

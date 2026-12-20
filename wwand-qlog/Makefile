@@ -12,11 +12,11 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wwand-qlog
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/ddimension/wwand-qlog.git
-PKG_SOURCE_VERSION:=e4ef3350ac11439259f8bdfd7f11baf002ec9659
+PKG_SOURCE_VERSION:=null
 PKG_MIRROR_HASH:=skip
 
 PKG_LICENSE:=GPL-2.0-only

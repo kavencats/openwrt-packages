@@ -1444,8 +1444,8 @@ msgstr "限制分片的最大数量。"
 msgid "Split handshake data into multiple TLS records for better censorship evasion. Low overhead. Recommended to enable first."
 msgstr "将握手数据拆分为多个 TLS 记录，提升抗封锁能力，几乎不增加延迟，建议优先启用。"
 
-msgid "Split handshake into multiple TCP segments. Enhances obfuscation. May increase delay. Use only if needed."
-msgstr "将 TLS 握手数据分为多个 TCP 包发送，提高伪装性，可能增加延迟，仅在封锁严重时使用。"
+msgid "Split handshake into multiple TCP segments. Enhances obfuscation but adds latency; avoid enabling together with TLS Record Fragment unless debugging."
+msgstr "将握手数据拆分为多个 TCP 分段发送。混淆更强但会增加握手延迟；非调试排障请勿与 TLS Record 分片同时勾选。"
 
 msgid "Noise"
 msgstr "噪声"
@@ -2374,8 +2374,8 @@ msgstr "Sing-Box 1.14+ 默认模仿 Chrome 的 QUIC 握手，但 Chrome 不支�
 msgid "Source Devices / Addresses"
 msgstr "源设备 / 源地址"
 
-msgid "Optional LAN source MAC addresses (Sing-Box 1.14+) or source IP/CIDR for single-instance per-device routing without extra ACL processes. Leave empty to match all devices."
-msgstr "可选指定局域网设备源 MAC 地址（需 Sing-Box 1.14+）或源 IP/CIDR，在单实例内按设备精细分流而无需多开 ACL 进程；留空则匹配所有设备。"
+msgid "Optional LAN source MAC addresses or device hostnames (Sing-Box) or source IP/CIDR for single-instance per-device routing without extra ACL processes. Leave empty to match all devices."
+msgstr "可选指定局域网设备源 MAC 地址、设备主机名（仅限 Sing-Box 核心）或源 IP/CIDR，在单实例内按设备精细分流而无需多开 ACL 进程；留空则匹配所有设备。"
 
 msgid "Subscription Log"
 msgstr "订阅日志"
@@ -3874,3 +3874,417 @@ msgstr "IP 归属与加速状态"
 
 msgid "Target Outbound & TLS Handshake"
 msgstr "目标出站与端到端握手"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Sing-Box Version Too Low"
+msgstr "Sing-Box 版本过低"
+
+msgid "Current Sing-Box version (%s) is below the minimum supported baseline (%s+). Sing-Box startup will abort with an error until upgraded."
+msgstr "当前 Sing-Box 版本 (%s) 低于最低支持基线 (%s+)，Sing-Box 相关进程将报错并拒绝启动，请立即升级核心程序。"
+
+msgid "Sing-Box version %s is too low (minimum required: %s+)."
+msgstr "Sing-Box 版本 %s 过低（最低要求：%s+）。"
+
+msgid "Version too low (requires >= 1.14.0)"
+msgstr "版本过低 (最低要求 >= 1.14.0)"
+
+msgid "BBR Congestion Profile"
+msgstr "BBR 拥塞控制档位"
+
+msgid "AnyTLS Client Metadata"
+msgstr "AnyTLS 客户端元数据"
+
+msgid "Left empty by default in Sing-Box 1.14+ to prevent client fingerprint profiling. Fill in only if required by a specific server."
+msgstr "Sing-Box 1.14+ 默认留空以防服务端采集客户端指纹画像；仅当特定服务端强制校验时再填写。"
+
+msgid "TLS Public Key Fingerprint (SPKI SHA256)"
+msgstr "TLS 公钥指纹 (SPKI SHA256)"
+
+msgid "Pins the server certificate public key SHA-256 hash (Base64 or Hex). Natively supported in Sing-Box 1.14+."
+msgstr "固定服务端证书公钥的 SHA-256 哈希（支持 Base64 或 Hex 格式），Sing-Box 1.14+ 原生支持。"
+
+msgid "Note: Full certificate SHA256 pinning requires Sing-Box 1.15.0+. On Sing-Box 1.14.x, use TLS Public Key Fingerprint (SPKI SHA256) above instead."
+msgstr "提示：完整证书链 SHA256 指纹固定需 Sing-Box 1.15.0+；在 Sing-Box 1.14.x 下请改用上方的「TLS 公钥指纹 (SPKI SHA256)」。"
+
+msgid "Overview & Basic"
+msgstr "总览与基本设置"
+
+msgid "Nodes & Subscriptions"
+msgstr "节点与订阅"
+
+msgid "Shunt & Devices"
+msgstr "分流与设备"
+
+msgid "Connections & Diagnostics"
+msgstr "连接与诊断"
+
+msgid "System & Advanced"
+msgstr "系统与高级"
+
+msgid "Shunt & Device Pipeline"
+msgstr "分流与设备流水线"
+
+msgid "Custom Lists & Geo Rules"
+msgstr "自定义名单与规则库"
+
+msgid "LAN Device Instances (ACL)"
+msgstr "独立设备实例 (ACL)"
+
+msgid "Zero-Reload Live Switchboard"
+msgstr "零刷新热控驾驶舱"
+
+msgid "Live Switch"
+msgstr "热切面板"
+
+msgid "Filter nodes or channels..."
+msgstr "搜索节点、分组或分流通道..."
+
+msgid "Failed to load live switchboard data."
+msgstr "加载热控面板数据失败。"
+
+msgid "Clash API Zero-Drop Ready"
+msgstr "Clash API 零断流就绪"
+
+msgid "Background Reload Mode"
+msgstr "后台平滑重载模式"
+
+msgid "Service Paused (Saves Config)"
+msgstr "服务已暂停（仅保存配置）"
+
+msgid "Global Active Node"
+msgstr "全局主出站节点"
+
+msgid "Channel Live Routing"
+msgstr "场景分流通道热切"
+
+msgid "Instant per-channel outbound & DNS detour switch"
+msgstr "单通道出站与远程 DNS 零重启联动热切"
+
+msgid "Auto Best · Custom Keyword"
+msgstr "自动优选 · 自定义关键字"
+
+msgid "Zero-reload switched (<10ms)"
+msgstr "零断流热切已生效 (<10ms)"
+
+msgid "Topology updated, reloading in background"
+msgstr "拓扑已更新，正在后台平滑重载"
+
+msgid "Saved"
+msgstr "已保存"
+
+msgid "Device Policy"
+msgstr "设备策略"
+
+msgid "Pinned Direct"
+msgstr "一键固定直连"
+
+msgid "Pinned Block"
+msgstr "一键固定屏蔽"
+
+msgid "Pinned Proxy"
+msgstr "一键固定代理"
+
+msgid "Incomplete node parameters for outbound generation."
+msgstr "节点参数尚未填写完整，暂无法生成核心出站配置。"
+
+msgid "Simple Shunt is currently active. Outbound dropdown changes hot-switch in <10ms when Instant Live Switch is on; click 'Save & Apply' after structural rule edits."
+msgstr "当前正处于简洁分流模式。开启「即改即热切」后修改出站下拉框可在 10ms 内零断流生效；增删改规则条件后请点击底部「保存并应用」。"
+
+msgid "When checked, changing Default Outbound or any channel's Node dropdown hot-switches Sing-Box immediately via Clash API without restarting"
+msgstr "勾选后，修改默认出站或任意分流通道的节点下拉框将通过 Clash API 即时零断流热切 Sing-Box，无需重启服务"
+
+msgid "Instant Live Switch"
+msgstr "即改即热切"
+
+msgid "Add Device Policy"
+msgstr "添加设备分流"
+
+msgid "Quick New Rule"
+msgstr "快速新建规则"
+
+msgid "%d source rules · %d ACL instances"
+msgstr "%d 条源设备策略 · %d 个 ACL 实例"
+
+msgid "Hybrid Mode (Custom Lists Active)"
+msgstr "混合模式（前置自定义名单生效）"
+
+msgid "Full Takeover (Zero External List Conflict)"
+msgstr "全接管模式（免受外部直连名单干扰）"
+
+msgid "%d / %d channels · Top-down match"
+msgstr "%d / %d 通道启用 · 自上而下匹配"
+
+msgid "Overseas Direct · Final"
+msgstr "海外直连 · 回国通道"
+
+msgid "CN Kernel Fast-Path · Final"
+msgstr "大陆网段内核直通 · 默认兜底"
+
+msgid "Core China Direct · Final"
+msgstr "核心国内直连 · 默认兜底"
+
+msgid "LAN Device Override"
+msgstr "局域网设备覆盖"
+
+msgid "Pre-Match Custom Lists"
+msgstr "前置自定义名单层"
+
+msgid "Scenario Shunt Channels"
+msgstr "场景分流通道流水线"
+
+msgid "Domestic Direct & Final Fallback"
+msgstr "国内直连加速与默认兜底"
+
+msgid "Rules are matched from top to bottom (drag ⠿ to reorder). Click a rule name or Quick Edit to configure rule sets, LAN devices, domains, and IPs in place."
+msgstr "规则按自上而下顺序匹配（拖动右侧 ⠿ 调整优先级）。点击规则名称或「内联编辑」即可在当前页配置规则集、局域网设备、域名与 IP。"
+
+msgid "Edit Shunt Rule"
+msgstr "编辑分流规则"
+
+msgid "New LAN Device Policy"
+msgstr "新建局域网设备分流策略"
+
+msgid "New Shunt Rule"
+msgstr "新建分流规则"
+
+msgid "Device policies are placed at the top of the pipeline so specified LAN clients match first"
+msgstr "设备分流策略将自动置于流水线顶部，确保指定局域网终端优先命中且零额外内存开销"
+
+msgid "Configure built-in rule sets, domains, IPs, or source devices without leaving the pipeline"
+msgstr "无需跳转页面，直接配置内置规则集、自定义域名/IP 或局域网源设备"
+
+msgid "Rule Name"
+msgstr "规则名称"
+
+msgid "e.g. Living Room Apple TV / AI Direct"
+msgstr "例如：客厅 Apple TV / AI 专线"
+
+msgid "Target Outbound"
+msgstr "目标出站"
+
+msgid "Auto Pool Match Keyword"
+msgstr "自动优选匹配关键字"
+
+msgid "e.g. IEPL|BGP|Game (use | for multiple keywords)"
+msgstr "例如：专线|IEPL|游戏（多个词用 | 分隔）"
+
+msgid "Place at Top Priority"
+msgstr "置顶最高优先级"
+
+msgid "Advanced Full Page (Preproxy / Fallbacks)"
+msgstr "打开高级完整页（前置链式代理 / 后备节点）"
+
+msgid "LAN Source Devices (IP / CIDR / MAC / Hostname)"
+msgstr "局域网源设备（IP / 网段 / MAC / 主机名）"
+
+msgid "Click mode"
+msgstr "点选填入格式"
+
+msgid "MAC (Anti-DHCP Change)"
+msgstr "MAC 地址（防 DHCP 换 IP）"
+
+msgid "Hostname (Sing-Box 1.14+)"
+msgstr "主机名（Sing-Box 1.14+）"
+
+msgid "Scanning LAN devices..."
+msgstr "正在扫描局域网在线设备..."
+
+msgid "Filter rule sets (e.g. openai, netflix)..."
+msgstr "搜索规则集（如 openai, netflix）..."
+
+msgid "one per line"
+msgstr "每行一条"
+
+msgid "Remote Rule-Set URLs (.srs)"
+msgstr "远程规则集地址 (.srs)"
+
+msgid "Destination Port & Protocol"
+msgstr "目标端口与传输协议"
+
+msgid "Ports, e.g. 80,443,1000:2000"
+msgstr "端口，如 80,443,1000:2000"
+
+msgid "Save Draft"
+msgstr "仅保存草稿"
+
+msgid "Save & Apply Now"
+msgstr "保存并立即生效"
+
+msgid "No matching rule sets"
+msgstr "未找到匹配的规则集"
+
+msgid "No active LAN DHCP/ARP devices detected; enter IP, MAC, or hostname manually below."
+msgstr "暂未检测到局域网 DHCP/ARP 活跃租约，可在下方直接手动输入 IP、MAC 或主机名。"
+
+msgid "Failed to load rule details."
+msgstr "加载规则详情失败。"
+
+msgid "Delete this shunt rule?"
+msgstr "确认删除该条分流规则？"
+
+msgid "Quick Edit"
+msgstr "内联编辑"
+
+msgid "Lightweight Device Shunt vs Independent ACL Instances"
+msgstr "轻量源设备分流 vs 独立 ACL 进程实例"
+
+msgid "To route specific LAN devices (e.g. Apple TV, NAS, Console) to Direct or a dedicated node with zero extra RAM overhead, use Device Policies inside the Shunt Pipeline. Use ACL below only when a device requires separate port exemptions or an isolated core process."
+msgstr "如仅需让特定局域网设备（如 Apple TV、NAS、游戏机）走直连或指定节点，推荐使用「分流与设备流水线」中的源设备策略（零额外内存开销）；仅当某设备需要独立的端口豁免或完全隔离的核心进程时再启用下方 ACL。"
+
+msgid "All Modules"
+msgstr "全部模块"
+
+msgid "Daily Maintenance"
+msgstr "日常运维"
+
+msgid "Engine & Protocol Tuning"
+msgstr "底层调优"
+
+msgid "Low-RAM Device Guardrail"
+msgstr "小内存设备资源护栏"
+
+msgid "Full Virtual NIC (TUN) or multiple concurrent ACL/Socks instances increase memory pressure on <= 256 MB routers. PassWall has capped NAT/DNS caches to 2048; prefer Standard Redirect/TProxy and Simple Shunt Device Policies to avoid OOM."
+msgstr "检测到路由器内存 <= 256 MB：全局虚拟网卡 (Full TUN) 或并发运行多个 ACL/Socks 独立核心实例会显著增加内存压力。PassWall 已自动将 NAT/DNS 缓存上限收敛至 2048，建议优先使用标准 Redirect/TProxy 与简洁分流源设备策略以避免内存耗尽。"
+
+msgid "Full TUN routes TCP/UDP/ICMP through virtual NIC psw-tun (table 105), bypassing kernel Flowtable TCP offload."
+msgstr "全局虚拟网卡模式会将 TCP/UDP/ICMP 统一送入 psw-tun（路由表 105），TCP 流量将不再经过内核 Flowtable 硬件卸载。"
+
+msgid "Gaming Hybrid TUN keeps TCP on fast Redirect + Mainland IP Acceleration while routing UDP/ICMP via psw-tun."
+msgstr "游戏混合 TUN 模式保留 TCP 高速 Redirect 与大陆网段内核加速，仅将 UDP/ICMP 交由 psw-tun 接管。"
+
+msgid "Configured No-Redir port exemptions remain enforced before TUN routing."
+msgstr "已配置的不转发端口豁免规则仍会在进入 TUN 路由前优先生效。"
+
+msgid "TUN Engine Side-Effect Notice"
+msgstr "TUN 引擎拓扑联动提示"
+
+msgid "External DNS Co-op Mode Active"
+msgstr "外部 DNS 协同模式已启用"
+
+msgid "Port-53 firewall DNS redirect is paused. Point AdGuardHome / MosDNS sole upstream to 127.0.0.1:"
+msgstr "防火墙 53 端口劫持已自动暂停，请将 AdGuardHome / MosDNS 的唯一上游指向 127.0.0.1:"
+
+msgid "IPv6 Dual-Stack Blackhole Risk"
+msgstr "IPv6 双栈黑洞风险提示"
+
+msgid "IPv6 TProxy is enabled while 'Filter Proxy Host IPv6' is off. If your active proxy node lacks IPv6 egress, AAAA connections may stall."
+msgstr "当前已开启 IPv6 透明代理但关闭了「过滤代理域名 IPv6」，若所选节点不支持 IPv6 出站可能导致网页加载卡顿。"
+
+msgid "Rule pinned"
+msgstr "分流规则已固定"
+
+msgid "Pin Destination"
+msgstr "固定目标域名 / IP"
+
+msgid "Direct"
+msgstr "直连"
+
+msgid "Block"
+msgstr "屏蔽"
+
+msgid "Add to Shunt Channel..."
+msgstr "归入分流通道..."
+
+msgid "Pin Source Device"
+msgstr "固定源设备策略"
+
+msgid "Device Direct"
+msgstr "设备直连"
+
+msgid "Device Proxy"
+msgstr "设备走代理"
+
+msgid "Diagnose"
+msgstr "诊断分流"
+
+msgid "Pin Rule"
+msgstr "一键分流"
+
+msgid "Pin to Shunt Channel..."
+msgstr "归入指定分流通道..."
+
+msgid "One-Click Route Override"
+msgstr "一键修正分流归属"
+
+msgid "Pin Direct"
+msgstr "固定直连"
+
+msgid "Pin Proxy"
+msgstr "固定代理"
+
+msgid "Pin Block"
+msgstr "固定屏蔽"
+
+msgid "Overview Matrix"
+msgstr "策略与订阅概览"
+
+msgid "Loading subscription health & regional pool matrix..."
+msgstr "正在加载订阅健康卡片与动态地区池实况..."
+
+msgid "Failed to load node overview data."
+msgstr "加载节点与订阅概览数据失败。"
+
+msgid "Total Nodes"
+msgstr "节点总数"
+
+msgid "Tested Reachable"
+msgstr "测速可用"
+
+msgid "Update All Subscriptions"
+msgstr "更新全部订阅"
+
+msgid "Manage Subscriptions"
+msgstr "管理订阅源"
+
+msgid "Open Full Node Table"
+msgstr "查看全部节点列表"
+
+msgid "Subscription Health Cards"
+msgstr "机场订阅健康矩阵"
+
+msgid "No airport subscriptions configured yet. Add a subscription URL for automatic traffic, expiry, and zero-drop updates."
+msgstr "暂未添加机场订阅源。添加订阅链接后可在此实时查看剩余流量、到期预警并支持一键零断流更新。"
+
+msgid "Add Subscription"
+msgstr "添加订阅"
+
+msgid "Latency untested or smart probe idle"
+msgstr "尚未测速或后台探测空闲"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "View Nodes"
+msgstr "查看分组节点"
+
+msgid "Dynamic Regional & AI Pool Matrix"
+msgstr "动态地区优选池与 AI 防封池实况"
+
+msgid "Open Shunt Pipeline"
+msgstr "打开分流流水线"
+
+msgid "candidates"
+msgstr "候选"
+
+msgid "No matching nodes (auto-fallback Default)"
+msgstr "暂无匹配节点（自动回退默认出站）"
+
+msgid "Verified Exit Geo"
+msgstr "实测出口地区认证"
+
+msgid "Live Core Outbound JSON Preview"
+msgstr "核心出站 JSON 实时预览"
+
+msgid "Verify exact TLS, ECH, SPKI pinning, transport, or QUIC outbound parameters in real time before saving"
+msgstr "保存前实时核验当前节点生成的 Sing-Box / Xray 完整出站配置（TLS / ECH / 公钥指纹 / 传输层 / QUIC 参数）"
+
+msgid "Copy JSON"
+msgstr "复制 JSON"
+
+msgid "Preview Outbound JSON"
+msgstr "预览出站 JSON"
+
+msgid "Hide Preview"
+msgstr "收起预览"

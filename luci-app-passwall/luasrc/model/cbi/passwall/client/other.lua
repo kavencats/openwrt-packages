@@ -94,18 +94,42 @@ for _, e in ipairs(api.get_valid_nodes()) do
 	end
 end
 
--- [[ Unified Advanced & Other Settings Hub (Categorized Sub-Tabs) ]] --
--- Sub-Tabs:
---   1. adv        : Advanced DNS & Rule Cache
---   2. forwarding : Port Forwarding & Transparent Proxy
---   3. core       : Sing-Box & Xray Core Parameters (when installed)
---   4. acl        : Per-Device Access Control
---   5. Socks      : Local Multi-Port SOCKS5 / HTTP Instances
---   6. maintain   : Timer/Daemon, Server-Side Entry, Backup & Component Updates
+-- [[ Unified System & Advanced Hub (2-Group Categorized Sub-Tabs + Live Guardrails) ]] --
+local total_ram_mb = api.get_total_ram_mb() or 0
+local active_acl_count = 0
+m:foreach("acl_rule", function(r)
+	if r.enabled == "1" then
+		active_acl_count = active_acl_count + 1
+	end
+end)
+local has_active_acl_rules = (active_acl_count > 0)
+
+local active_socks_count = 0
+m:foreach("socks", function(sk)
+	if sk.enabled == "1" then
+		active_socks_count = active_socks_count + 1
+	end
+end)
+local has_active_socks = (active_socks_count > 0)
+
+local acl_tab_title = translate("Access control") .. (active_acl_count > 0 and string.format(" (%d)", active_acl_count) or "")
+local socks_tab_title = translate("Socks Config") .. (active_socks_count > 0 and string.format(" (%d)", active_socks_count) or "")
+
 s_global = m:section(NamedSection, "@global[0]", "global")
 
--- 1. Sub-Tab: Advanced DNS (adv)
+-- Group A: Daily Maintenance (ops)
+s_global:tab("app_update", translate("App Update"))
+s_global:tab("maintain", translate("System & Maintain"))
+-- Group B: Engine & Protocol Tuning (tuning)
 s_global:tab("adv", translate("Advanced DNS"))
+s_global:tab("forwarding", translate("Forwarding Settings"))
+if has_singbox or has_xray then
+	s_global:tab("core", translate("Core Settings"))
+end
+s_global:tab("Socks", socks_tab_title)
+s_global:tab("acl", acl_tab_title)
+
+-- 1. Sub-Tab: Advanced DNS (adv)
 
 local cur_gnode_id = m:get("@global[0]", "node") or ""
 local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
@@ -267,16 +291,7 @@ local reboot_set_title = api.i18n.translate(has_nft_backend and "Clear NFTSET on
 o = s_global:taboption("adv", Flag, "flush_set_on_reboot", reboot_set_title, translate("Clear IPSET/NFTSET on service reboot. This may increase reboot time."))
 o.default = "0"
 
-local active_acl_count = 0
-m:foreach("acl_rule", function(r)
-	if r.enabled == "1" then
-		active_acl_count = active_acl_count + 1
-	end
-end)
-local has_active_acl_rules = (active_acl_count > 0)
-
 -- 2. Sub-Tab: Port Forwarding & Transparent Proxy Scope (forwarding)
-s_global:tab("forwarding", translate("Forwarding Settings"))
 
 local o_fwd_div1 = s_global:taboption("forwarding", DummyValue, "_div_fwd_scope", "")
 o_fwd_div1.template = m:template_path("/cbi/section_divider")
@@ -318,14 +333,33 @@ end
 
 -- 3. Sub-Tab: Core Parameters (core)
 if has_singbox or has_xray then
-	s_global:tab("core", translate("Core Settings"))
 	o = s_global:taboption("core", DummyValue, "_core_holder", "")
 	o.template = m:template_path("/cbi/tab_holder")
 end
 
 -- 4. Sub-Tab: Access Control (acl)
-local acl_tab_title = translate("Access control") .. (active_acl_count > 0 and string.format(" (%d)", active_acl_count) or "")
-s_global:tab("acl", acl_tab_title)
+local o_acl_nav = s_global:taboption("acl", DummyValue, "_acl_pipeline_tip", "")
+o_acl_nav.template = m:template_path("/cbi/fullwidth_html")
+o_acl_nav.rawhtml = true
+o_acl_nav.cfgvalue = function()
+	return string.format([[
+		<div class="alert-message notice pw-inline-alert" style="margin-bottom:10px;">
+			<div class="pw-alert-body">
+				<b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">← %s</a>
+				<span style="opacity:0.5;margin:0 4px;">|</span>
+				<a href="%s" style="font-weight:600;text-decoration:underline;white-space:nowrap;">%s</a>
+			</div>
+		</div>
+	]],
+	xml.pcdata(translate("Lightweight Device Shunt vs Independent ACL Instances")),
+	xml.pcdata(translate("To route specific LAN devices (e.g. Apple TV, NAS, Console) to Direct or a dedicated node with zero extra RAM overhead, use Device Policies inside the Shunt Pipeline. Use ACL below only when a device requires separate port exemptions or an isolated core process.")),
+	api.url("simple_shunt"),
+	xml.pcdata(translate("Shunt & Device Pipeline")),
+	api.url("rule"),
+	xml.pcdata(translate("Custom Lists & Geo Rules")))
+end
+
 o = s_global:taboption("acl", Flag, "acl_enable", translate("Access control") .. " " .. translate("Main switch"),
 	translate("Configure per-device proxy policies by LAN hostname, MAC, or IP (direct bypass, follow global proxy, or dedicated node)."))
 o.rmempty = false
@@ -337,15 +371,6 @@ if has_active_acl_rules and m:get("@global[0]", "acl_enable") ~= "1" then
 end
 
 -- 5. Sub-Tab: Local Socks (Socks)
-local active_socks_count = 0
-m:foreach("socks", function(sk)
-	if sk.enabled == "1" then
-		active_socks_count = active_socks_count + 1
-	end
-end)
-local has_active_socks = (active_socks_count > 0)
-local socks_tab_title = translate("Socks Config") .. (active_socks_count > 0 and string.format(" (%d)", active_socks_count) or "")
-s_global:tab("Socks", socks_tab_title)
 o = s_global:taboption("Socks", Flag, "socks_enabled", "Socks " .. translate("Main switch"),
 	translate("Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."))
 o.rmempty = false
@@ -356,12 +381,10 @@ if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
 end
 
 -- 6. Sub-Tab: System & Maintain (maintain)
-s_global:tab("maintain", translate("System & Maintain"))
 o = s_global:taboption("maintain", DummyValue, "")
 o.template = m:template_path("/global/backup")
 
 -- 7. Sub-Tab: Component Updates (app_update)
-s_global:tab("app_update", translate("App Update"))
 
 local com = require "luci.passwall.com"
 local app_sec_id = nil
@@ -517,25 +540,21 @@ end
 
 -- B. Mounted into `core` Tab: Sing-Box & Xray Settings
 if has_singbox then
-	local singbox_version = (api.get_app_version("sing-box") or ""):match("[^v]+") or ""
-	local sb_ge_1_14 = api.compare_versions(singbox_version, ">=", "1.14.0")
-
-	s = m:section(NamedSection, "@global_singbox[0]", "global_singbox", "Sing-Box " .. translate("Settings"))
+	s = m:section(NamedSection, "@global_singbox[0]", "global_singbox", "Sing-Box " .. translate("Settings"),
+		api.get_singbox_version_alert_html())
 
 	o = s:option(Flag, "record_fragment", "TLS Record " .. translate("Fragment"),
 		translate("Split handshake data into multiple TLS records for better censorship evasion. Low overhead. Recommended to enable first."))
 	o.default = 0
 
 	o = s:option(Flag, "fragment", "TLS TCP " .. translate("Fragment"),
-		translate("Split handshake into multiple TCP segments. Enhances obfuscation. May increase delay. Use only if needed."))
+		translate("Split handshake into multiple TCP segments. Enhances obfuscation but adds latency; avoid enabling together with TLS Record Fragment unless debugging."))
 	o.default = 0
 
-	if sb_ge_1_14 then
-		o = s:option(Value, "tls_spoof", translate("TLS SNI Spoof"),
-			translate("Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake (e.g. www.bing.com). Automatically uses the optimal wrong-sequence method and skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable."))
-		o.datatype = "hostname"
-		o.placeholder = "www.bing.com"
-	end
+	o = s:option(Value, "tls_spoof", translate("TLS SNI Spoof"),
+		translate("Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake (e.g. www.bing.com). Automatically uses the optimal wrong-sequence method and skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable."))
+	o.datatype = "hostname"
+	o.placeholder = "www.bing.com"
 end
 
 if has_xray then
@@ -1091,7 +1110,11 @@ for _, v in pairs(nodes_table) do
 	end
 end
 
-m:appendTemplate("/global/footer")
+m:appendTemplate("/global/footer", {
+	total_ram_mb = total_ram_mb,
+	active_acl_count = active_acl_count,
+	active_socks_count = active_socks_count,
+})
 m:appendTemplate("/cbi/sortable", {sectiontype = s_acl.sectiontype})
 m:appendTemplate("/cbi/sortable", {sectiontype = s2.sectiontype})
 

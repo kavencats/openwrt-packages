@@ -1329,11 +1329,50 @@ local function exec(cmd, args, writer, timeout)
 	end
 end
 
+SINGBOX_MIN_VERSION = "1.14.0"
+
+function normalize_version(ver)
+	return trim(tostring(ver or "")):gsub("^[vV]", "")
+end
+
+function check_singbox_version(ver)
+	if ver == nil then
+		ver = get_app_version("sing-box")
+	end
+	local clean = normalize_version(ver)
+	if clean == "" then
+		return false, ""
+	end
+	return compare_versions(clean, ">=", SINGBOX_MIN_VERSION), clean
+end
+
+function get_singbox_version_alert_html()
+	if not finded_com("sing-box") then
+		return nil
+	end
+	local ok, cur_ver = check_singbox_version()
+	if ok then
+		return nil
+	end
+	local xml = require "luci.xml"
+	local disp_ver = xml.pcdata((cur_ver and cur_ver ~= "") and cur_ver or i18n.translate("Unknown"))
+	return string.format(
+		'<div class="alert-message danger pw-inline-alert">' ..
+		'<div class="pw-alert-body"><b>%s</b>：%s</div>' ..
+		'<div class="pw-alert-actions"><a class="btn cbi-button cbi-button-action important" href="%s" style="text-decoration:none;">%s →</a></div>' ..
+		'</div>',
+		xml.pcdata(i18n.translate("Sing-Box Version Too Low")),
+		xml.pcdata(i18n.translatef("Current Sing-Box version (%s) is below the minimum supported baseline (%s+). Sing-Box startup will abort with an error until upgraded.", disp_ver, SINGBOX_MIN_VERSION)),
+		url("other") .. "?tab=app_update",
+		xml.pcdata(i18n.translate("App Update"))
+	)
+end
+
 function compare_versions(ver1, comp, ver2)
 	local table = table
 
-	if not ver1 then ver1 = "" end
-	if not ver2 then ver2 = "" end
+	ver1 = normalize_version(ver1)
+	ver2 = normalize_version(ver2)
 
 	local av1 = util.split(ver1, "[%.%-]", nil, true)
 	local av2 = util.split(ver2, "[%.%-]", nil, true)
@@ -1599,7 +1638,7 @@ function to_check(arch, app_name)
 	if com[app_name].remote_version_str_replace then
 		remote_version = remote_version:gsub(com[app_name].remote_version_str_replace, "")
 	end
-	local has_update = compare_versions(local_version:match("[^v]+"), "<", remote_version:match("[^v]+"))
+	local has_update = compare_versions(local_version, "<", remote_version)
 --[[
 	if not has_update then
 		return {
@@ -1760,7 +1799,10 @@ function to_extract(app_name, file, subfix)
 			local bin = sys.exec("echo -n $(command -v tar)")
 			if com[app_name].zipped_suffix == "tar.gz" then
 				exec(bin, {"-zxf", file, "-C", tmp_dir}, function(chunk) output[#output + 1] = chunk end)
-				sys.call("/bin/mv -f " .. tmp_dir .. "/*/" .. com[app_name].name:lower() .. " " .. tmp_dir)
+				sys.call("/bin/mv -f " .. tmp_dir .. "/*/" .. com[app_name].name:lower() .. " " .. tmp_dir .. " 2>/dev/null")
+				if app_name == "sing-box" then
+					sys.call("/bin/mv -f " .. tmp_dir .. "/*/libcronet.so " .. tmp_dir .. " 2>/dev/null")
+				end
 			end
 		end
 	end
@@ -1800,12 +1842,28 @@ function to_move(app_name,file)
 		}
 	end
 
+	if app_name == "sing-box" then
+		local sb_ok, sb_ver = check_singbox_version(new_version)
+		if not sb_ok then
+			remove(rm_tmp)
+			return {
+				code = 1,
+				error = i18n.translatef("Sing-Box version %s is too low (minimum required: %s+).", sb_ver ~= "" and sb_ver or new_version, SINGBOX_MIN_VERSION)
+			}
+		end
+	end
+
+	local final_dir = get_final_dir(app_path)
+	local cronet_src = (app_name == "sing-box" and fs.stat(file, "type") == "dir" and fs.access(file .. "/libcronet.so")) and (file .. "/libcronet.so") or nil
+	local cronet_dst = cronet_src and (final_dir:gsub("/+$", "") .. "/libcronet.so") or nil
 	local old_app_size = 0
 	if fs.access(app_path) then
 		old_app_size = get_file_space(app_path)
 	end
-	local new_app_size = get_file_space(bin_path)
-	local final_dir = get_final_dir(app_path)
+	if cronet_dst and fs.access(cronet_dst) then
+		old_app_size = old_app_size + get_file_space(cronet_dst)
+	end
+	local new_app_size = get_file_space(bin_path) + (cronet_src and get_file_space(cronet_src) or 0)
 	local final_dir_free_size = get_free_space(final_dir)
 	if final_dir_free_size > 0 then
 		final_dir_free_size = final_dir_free_size + old_app_size
@@ -1821,6 +1879,12 @@ function to_move(app_name,file)
 	end
 
 	result = exec("/bin/mv", { "-f", bin_path, app_path }, nil, command_timeout) == 0
+	if result and cronet_src and cronet_dst then
+		exec("/bin/mv", { "-f", cronet_src, cronet_dst }, nil, command_timeout)
+	end
+	if app_name == "sing-box" then
+		del_cache_var("SINGBOX_CLASH_API")
+	end
 
 	remove(rm_tmp)
 	if flag == 0 then
@@ -2888,10 +2952,78 @@ function is_singbox_native_node(sec)
 	return false
 end
 
+function is_singbox_hot_preloadable(sec)
+	if not is_singbox_native_node(sec) then return false end
+	if is_placeholder_node_addr(sec.address) then return false end
+	local proto = (sec.protocol or ""):lower()
+	if proto == "wireguard" or proto == "masque" or proto == "tailscale" then
+		return false
+	end
+	return true
+end
+
+function get_total_ram_mb()
+	local meminfo = fs.readfile("/proc/meminfo") or ""
+	local kb = tonumber(meminfo:match("MemTotal:%s*(%d+)")) or 0
+	if kb <= 0 then return 512 end
+	return math.floor(kb / 1024 + 0.5)
+end
+
+function get_live_switch_candidates(seed_ids, max_count)
+	local ram_mb = get_total_ram_mb()
+	local def_max = (ram_mb <= 256) and 10 or 24
+	max_count = tonumber(max_count) or def_max
+	local rtt_map = read_smart_rtt_map("socks_failover")
+	local out, seen = {}, {}
+
+	local function try_push(nid)
+		if not nid or nid == "" or seen[nid] or #out >= max_count then return end
+		local sec = uci_get_c(nid)
+		if is_singbox_hot_preloadable(sec) then
+			seen[nid] = true
+			out[#out + 1] = nid
+		end
+	end
+
+	if type(seed_ids) == "table" then
+		for _, sid in ipairs(seed_ids) do
+			try_push(sid)
+		end
+	elseif type(seed_ids) == "string" and seed_ids ~= "" then
+		try_push(seed_ids)
+	end
+
+	local scored = {}
+	local idx = 0
+	uci_foreach_c("nodes", function(sec)
+		local nid = sec[".name"]
+		if nid and not seen[nid] and is_singbox_hot_preloadable(sec) then
+			idx = idx + 1
+			local rec = rtt_map[nid]
+			local rtt = (rec and rec.stage ~= "fail" and rec.rtt and rec.rtt > 0) and rec.rtt or 99999
+			local fail_flag = (rec and rec.stage == "fail") and 1 or 0
+			scored[#scored + 1] = { id = nid, idx = idx, rtt = rtt, fail_flag = fail_flag }
+		end
+	end)
+	table.sort(scored, function(a, b)
+		if a.fail_flag ~= b.fail_flag then return a.fail_flag < b.fail_flag end
+		if a.rtt ~= b.rtt then return a.rtt < b.rtt end
+		return a.idx < b.idx
+	end)
+	for _, item in ipairs(scored) do
+		if #out >= max_count then break end
+		try_push(item.id)
+	end
+	return out
+end
+
 function singbox_has_clash_api(bin_path)
-	local cached = get_cache_var("SINGBOX_CLASH_API")
-	if cached == "1" then return true end
-	if cached == "0" then return false end
+	local is_default_bin = (not bin_path or bin_path == "" or bin_path == get_app_path("sing-box"))
+	if is_default_bin then
+		local cached = get_cache_var("SINGBOX_CLASH_API")
+		if cached == "1" then return true end
+		if cached == "0" then return false end
+	end
 	local bin = bin_path
 	if not bin or bin == "" then
 		bin = finded_com("sing-box")
@@ -2899,9 +3031,24 @@ function singbox_has_clash_api(bin_path)
 	if not bin or bin == "" then
 		return false
 	end
-	local out = sys.exec(util.shellquote(bin) .. " version 2>/dev/null") or ""
-	local ok = out:find("with_clash_api", 1, true) ~= nil
-	set_cache_var("SINGBOX_CLASH_API", ok and "1" or "0")
+	local ver = get_app_version("sing-box", bin)
+	if not check_singbox_version(ver) then
+		if is_default_bin then
+			set_cache_var("SINGBOX_CLASH_API", "0")
+		end
+		return false
+	end
+	local tags
+	if is_default_bin then
+		tags = get_singbox_tags()
+	else
+		local _, t = get_bin_version_cache(bin, com["sing-box"].cmd_version, true)
+		tags = t or ""
+	end
+	local ok = (tags or ""):find("with_clash_api", 1, true) ~= nil
+	if is_default_bin then
+		set_cache_var("SINGBOX_CLASH_API", ok and "1" or "0")
+	end
 	return ok
 end
 

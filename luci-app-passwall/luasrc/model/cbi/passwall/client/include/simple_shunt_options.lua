@@ -32,6 +32,7 @@ local first_proxy_id = simple_util.get_first_proxy_node_id()
 local default_node_fallback = first_proxy_id or "_direct"
 local cur_global_node = m:get("@global[0]", "node") or ""
 local is_this_active_shunt = (cur_global_node == current_node_id)
+local is_global_running = (is_this_active_shunt and m:get("@global[0]", "enabled") == "1")
 local fo_enabled = (m:get("@global[0]", "failover_enable") == "1")
 local fo_strategy = m:get("@global[0]", "failover_strategy") or "optimal"
 local saved_def_node = m:get(current_node_id, "default_node")
@@ -282,16 +283,31 @@ if has_xray then
 	o.default = "hybrid"
 end
 
+local drawer_node_opts = {
+	{ key = "_default", label = translate("Use default outbound node"), group = "" },
+	{ key = "_direct", label = translate("Direct Connection"), group = "" },
+	{ key = "_blackhole", label = translate("Blackhole (Block)"), group = "" },
+}
+if not is_returnhome then
+	local dyn_grp_lbl = translate("Dynamic Auto-Optimal Pools")
+	drawer_node_opts[#drawer_node_opts + 1] = { key = "_ai_sticky", label = translate("AI Clean Sticky (Auto Non-HK / Anti-Ban)"), group = dyn_grp_lbl }
+	for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+		drawer_node_opts[#drawer_node_opts + 1] = { key = dt.key, label = translate(dt.label), group = dyn_grp_lbl }
+	end
+end
+
 for _, k1 in ipairs({ "normal_list", "urltest_list", "balancing_list", "socks_list", "iface_list" }) do
 	for _, v in ipairs(node_list[k1] or {}) do
+		local grp = (v.group and v.group ~= "") and v.group or translate("default")
 		def_node:value(v.id, v.remark)
-		def_node.group[#def_node.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
+		def_node.group[#def_node.group + 1] = grp
 		if k1 ~= "iface_list" then
 			def_fb:value(v.id, v.remark)
-			def_fb.group[#def_fb.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
+			def_fb.group[#def_fb.group + 1] = grp
 		end
 		def_pre:value(v.id, v.remark)
-		def_pre.group[#def_pre.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
+		def_pre.group[#def_pre.group + 1] = grp
+		drawer_node_opts[#drawer_node_opts + 1] = { key = v.id, label = v.remark, group = grp }
 	end
 end
 
@@ -321,7 +337,7 @@ s2.anonymous = true
 s2.addremove = true
 s2.extedit = api.url("simple_shunt_rules", "%s") .. "?" .. from_query
 
-local desc_html = translate("Rules are matched from top to bottom (drag ⠿ to reorder). Click a rule name or Edit to configure built-in rule sets, custom URLs, domains, IPs, and preproxy.")
+local desc_html = translate("Rules are matched from top to bottom (drag ⠿ to reorder). Click a rule name or Quick Edit to configure rule sets, LAN devices, domains, and IPs in place.")
 if rule_count == 0 then
 	local preset_url = string.format("%s?%s", api.url("init_simple_shunt_presets"), from_query)
 	local load_lbl = is_returnhome and translate("Load Return-to-China Presets") or translate("Load Common Rule Presets")
@@ -408,24 +424,29 @@ o.cfgvalue = function(self, section)
 	local title = util.pcdata(r.remarks or section)
 	local summary = util.pcdata(simple_util.summarize_rule(r))
 	local edit_href = s2.extedit:format(section)
-	local dyn_pill = ""
+	local badges = ""
+	if #(simple_util.to_array(r.sources)) > 0 then
+		badges = badges .. string.format(
+			' <span class="pw-pill pw-pill-purple" style="font-size:11px;padding:1px 6px;">%s</span>',
+			util.pcdata(translate("Device Policy")))
+	end
 	if not is_returnhome and r.enabled ~= "0" and api.is_dynamic_shunt_target(r.node) then
 		local cands = api.get_dynamic_shunt_candidates(r.node, r.auto_keyword, 12)
 		if not cands or #cands == 0 then
-			dyn_pill = string.format(
+			badges = badges .. string.format(
 				' <span class="pw-pill pw-pill-amber" style="font-size:11px;padding:1px 6px;" title="%s">%s</span>',
 				util.pcdata(translate("No matching nodes in current pool; automatically falls back to Default Outbound without interrupting traffic")),
 				util.pcdata(translate("No match · Fallback Default")))
 		else
 			local kw_note = (r.node == "_auto_keyword" and r.auto_keyword and r.auto_keyword ~= "") and (" · " .. util.pcdata(r.auto_keyword)) or ""
-			dyn_pill = string.format(
+			badges = badges .. string.format(
 				' <span class="pw-pill pw-pill-blue" style="font-size:11px;padding:1px 6px;">%s%s</span>',
 				util.pcdata(string.format(translate("%d nodes matched"), #cands)), kw_note)
 		end
 	end
 	return string.format(
-		'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;"><a href="%s" style="font-weight:600;">%s</a>%s</div><div style="font-size:12px;opacity:0.75;margin-top:2px;white-space:normal;">%s</div>',
-		edit_href, title, dyn_pill, summary
+		'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;"><a href="%s" class="pw-shunt-rule-link" data-rid="%s" onclick="if(window.pwOpenShuntDrawer&&!event.ctrlKey&&!event.metaKey){window.pwOpenShuntDrawer(\'%s\',false);return false;}" style="font-weight:600;">%s</a>%s</div><div class="pw-shunt-rule-sum" style="font-size:12px;opacity:0.75;margin-top:2px;white-space:normal;">%s</div>',
+		edit_href, util.pcdata(section), util.pcdata(section), title, badges, summary
 	)
 end
 
@@ -499,5 +520,8 @@ m:appendTemplate("/include/simple_shunt_options", {
 	tab_name = data.tab,
 	init_core_type = current_node.type or (has_singbox and "sing-box" or "Xray"),
 	copy_rule_url = api.url("copy_simple_shunt_rule"),
+	extedit_base = api.url("simple_shunt_rules"),
 	from_query = from_query,
+	is_active_shunt = is_global_running,
+	drawer_node_opts = drawer_node_opts,
 })

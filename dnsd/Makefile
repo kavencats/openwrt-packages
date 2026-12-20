@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=dnsd
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/koshev-msk/dnsd.git
 PKG_SOURCE_DATE:=2026-11-26
-PKG_SOURCE_VERSION:=0c532fac6dc6d980a572ece513ae3f19c6279831
+PKG_SOURCE_VERSION:=null
 PKG_MIRROR_HASH:=skip
 
 PKG_MAINTAINER:=Konstantine <shevlakov@132lan.ru>

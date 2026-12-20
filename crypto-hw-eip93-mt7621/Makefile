@@ -2,12 +2,12 @@ include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=crypto-hw-eip93-mt7621
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/denisyuriev/crypto-hw-eip93-mt7621.git
 PKG_SOURCE_DATE:=2026-11-05
-PKG_SOURCE_VERSION:=b8afd5f5c5ecdb5c8642f89d3008f4ad04fd36c9
+PKG_SOURCE_VERSION:=null
 PKG_MIRROR_HASH:=skip
 
 PKG_LICENSE:=GPL-2.0
