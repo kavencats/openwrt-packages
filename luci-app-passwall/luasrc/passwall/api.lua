@@ -135,6 +135,135 @@ function uci_save_s(commit, apply)
 	return uci_save(uci, s_config, commit, apply)
 end
 
+local _uci_commit_seq = 0
+
+function count_uci_changes(cursor)
+	if not cursor then cursor = uci end
+	local ok, all_ch = pcall(function() return cursor:changes() end)
+	if not ok or type(all_ch) ~= "table" then return 0 end
+	local total = 0
+	for _, pkg_ch in pairs(all_ch) do
+		if type(pkg_ch) == "table" then
+			if pkg_ch[1] ~= nil then
+				total = total + #pkg_ch
+			else
+				for _, sec_ch in pairs(pkg_ch) do
+					if type(sec_ch) == "table" then
+						for _ in pairs(sec_ch) do total = total + 1 end
+					else
+						total = total + 1
+					end
+				end
+			end
+		end
+	end
+	return total
+end
+
+function uci_commit_without_procd(cursor, config)
+	if not cursor then cursor = uci end
+	if not config or config == "" then config = c_config end
+
+	local tuples = {}
+	local ok_ch, raw_ch = pcall(function() return cursor:changes(config) end)
+	if ok_ch and type(raw_ch) == "table" then
+		if type(raw_ch[1]) == "table" and type(raw_ch[1][1]) == "string" then
+			tuples = raw_ch
+		elseif type(raw_ch[config]) == "table" and type(raw_ch[config][1]) == "table" and type(raw_ch[config][1][1]) == "string" then
+			tuples = raw_ch[config]
+		end
+	end
+
+	local q_cfg = util.shellquote(tostring(config))
+	local lock_file = LOCK_PREFIX .. "_uci_commit.lock"
+	local q_lock = util.shellquote(lock_file)
+
+	if #tuples > 0 then
+		-- Clear rpcd's session delta (/var/run/rpcd/uci-<ses>/<config>) BEFORE replaying
+		-- into /tmp/.uci/<config> so LuCI shows 0 unsaved changes and CLI list-add never duplicates.
+		pcall(function() cursor:revert(config) end)
+
+		local cmds = { "uci -q revert " .. q_cfg }
+		local anon_vars = {}
+		local anon_idx = 0
+
+		local function fmt_sec_expr(sec, suffix)
+			local av = anon_vars[sec]
+			if av then
+				return util.shellquote(tostring(config) .. ".") .. '"$' .. av .. '"' .. util.shellquote(suffix or "")
+			end
+			return util.shellquote(tostring(config) .. "." .. tostring(sec) .. (suffix or ""))
+		end
+
+		for _, t in ipairs(tuples) do
+			local cmd, sec, a3, a4 = t[1], t[2], t[3], t[4]
+			if type(cmd) == "string" and type(sec) == "string" and sec ~= "" then
+				if cmd == "add" and type(a3) == "string" and a3 ~= "" then
+					anon_idx = anon_idx + 1
+					local vname = "_psw_s" .. tostring(anon_idx)
+					anon_vars[sec] = vname
+					cmds[#cmds + 1] = vname .. "=$(uci -q add " .. q_cfg .. " " .. util.shellquote(a3) .. ")"
+				elseif cmd == "set" then
+					if a4 ~= nil then
+						cmds[#cmds + 1] = "uci -q set " .. fmt_sec_expr(sec, "." .. tostring(a3) .. "=" .. tostring(a4))
+					elseif a3 ~= nil then
+						cmds[#cmds + 1] = "uci -q set " .. fmt_sec_expr(sec, "=" .. tostring(a3))
+					end
+				elseif cmd == "remove" then
+					if a3 ~= nil and a3 ~= "" then
+						cmds[#cmds + 1] = "uci -q delete " .. fmt_sec_expr(sec, "." .. tostring(a3))
+					else
+						cmds[#cmds + 1] = "uci -q delete " .. fmt_sec_expr(sec, "")
+					end
+				elseif cmd == "list-add" and a3 ~= nil and a4 ~= nil then
+					cmds[#cmds + 1] = "uci -q add_list " .. fmt_sec_expr(sec, "." .. tostring(a3) .. "=" .. tostring(a4))
+				elseif cmd == "list-del" and a3 ~= nil then
+					if a4 ~= nil then
+						cmds[#cmds + 1] = "uci -q del_list " .. fmt_sec_expr(sec, "." .. tostring(a3) .. "=" .. tostring(a4))
+					else
+						cmds[#cmds + 1] = "uci -q delete " .. fmt_sec_expr(sec, "." .. tostring(a3))
+					end
+				elseif cmd == "order" then
+					local pos = tonumber(a4 or a3)
+					if pos then
+						cmds[#cmds + 1] = "uci -q reorder " .. fmt_sec_expr(sec, "=" .. tostring(pos))
+					end
+				elseif cmd == "rename" and a3 ~= nil then
+					if a4 ~= nil then
+						cmds[#cmds + 1] = "uci -q rename " .. fmt_sec_expr(sec, "." .. tostring(a3) .. "=" .. tostring(a4))
+					else
+						cmds[#cmds + 1] = "uci -q rename " .. fmt_sec_expr(sec, "=" .. tostring(a3))
+					end
+				end
+			end
+		end
+		cmds[#cmds + 1] = "uci -q commit " .. q_cfg
+
+		if #cmds > 120 then
+			_uci_commit_seq = _uci_commit_seq + 1
+			local pid = (nixio and nixio.getpid and nixio.getpid()) or math.random(10000, 99999)
+			local tmp_sh = string.format("/tmp/.psw_uci_%s_%d.sh", tostring(pid), _uci_commit_seq)
+			fs.writefile(tmp_sh, table.concat(cmds, "\n") .. "\n")
+			exec_call(string.format(
+				"( if command -v flock >/dev/null 2>&1; then flock -x -w 15 9; fi\n/bin/sh %s ) 9>%s",
+				util.shellquote(tmp_sh), q_lock
+			))
+			pcall(fs.unlink, tmp_sh)
+		else
+			exec_call(string.format(
+				"( if command -v flock >/dev/null 2>&1; then flock -x -w 15 9; fi\n%s ) 9>%s",
+				table.concat(cmds, "\n"), q_lock
+			))
+		end
+	else
+		pcall(function() cursor:revert(config) end)
+		exec_call(string.format(
+			"( if command -v flock >/dev/null 2>&1; then flock -x -w 15 9; fi\nuci -q commit %s ) 9>%s",
+			q_cfg, q_lock
+		))
+	end
+end
+
 function uci_save(cursor, config, commit, apply)
 	if not cursor then cursor = uci end
 	if is_old_uci() then
@@ -151,35 +280,59 @@ function uci_save(cursor, config, commit, apply)
 			if apply then
 				cursor:commit(config)
 			else
-				sh_uci_commit(config)
+				uci_commit_without_procd(cursor, config)
 			end
 		end
 	end
 end
 
 function sh_uci_get(config, section, option)
-	local _, val = exec_call(string.format("uci -q get %s.%s.%s", config, section, option))
+	local target = string.format("%s.%s.%s", tostring(config), tostring(section), tostring(option))
+	local _, val = exec_call("uci -q get " .. util.shellquote(target))
 	return val
 end
 
 function sh_uci_set(config, section, option, val, commit)
-	exec_call(string.format("uci -q set %s.%s.%s=\"%s\"", config, section, option, val))
+	if option == nil or option == "" then
+		local expr = string.format("%s.%s=%s", tostring(config), tostring(section), tostring(val or ""))
+		exec_call("uci -q set " .. util.shellquote(expr))
+	elseif type(val) == "table" then
+		local prefix = string.format("%s.%s.%s", tostring(config), tostring(section), tostring(option))
+		local cmds = { "uci -q delete " .. util.shellquote(prefix) }
+		for _, item in ipairs(val) do
+			cmds[#cmds + 1] = "uci -q add_list " .. util.shellquote(prefix .. "=" .. tostring(item))
+		end
+		exec_call(table.concat(cmds, "\n"))
+	else
+		local expr = string.format("%s.%s.%s=%s", tostring(config), tostring(section), tostring(option), tostring(val))
+		exec_call("uci -q set " .. util.shellquote(expr))
+	end
 	if commit then sh_uci_commit(config) end
 end
 
 function sh_uci_del(config, section, option, commit)
-	exec_call(string.format("uci -q delete %s.%s.%s", config, section, option))
+	local target = (option ~= nil and option ~= "")
+		and string.format("%s.%s.%s", tostring(config), tostring(section), tostring(option))
+		or string.format("%s.%s", tostring(config), tostring(section))
+	exec_call("uci -q delete " .. util.shellquote(target))
 	if commit then sh_uci_commit(config) end
 end
 
 function sh_uci_add_list(config, section, option, val, commit)
-	exec_call(string.format("uci -q del_list %s.%s.%s=\"%s\"", config, section, option, val))
-	exec_call(string.format("uci -q add_list %s.%s.%s=\"%s\"", config, section, option, val))
+	local expr = string.format("%s.%s.%s=%s", tostring(config), tostring(section), tostring(option), tostring(val))
+	local q_expr = util.shellquote(expr)
+	exec_call("uci -q del_list " .. q_expr .. "\nuci -q add_list " .. q_expr)
+	if commit then sh_uci_commit(config) end
+end
+
+function sh_uci_reorder(config, section, index, commit)
+	local expr = string.format("%s.%s=%d", tostring(config), tostring(section), tonumber(index) or 0)
+	exec_call("uci -q reorder " .. util.shellquote(expr))
 	if commit then sh_uci_commit(config) end
 end
 
 function sh_uci_commit(config)
-	exec_call(string.format("uci -q commit %s", config))
+	exec_call("uci -q commit " .. util.shellquote(tostring(config)))
 end
 
 function del_cache_var(key)
@@ -1077,14 +1230,49 @@ function get_random_normal_node(exclude_id)
 	return nil
 end
 
+local _RAND_ALPHANUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+local _rand_fallback_seeded = false
+
 function gen_uuid()
-	local uuid = sys.exec("echo -n $(cat /proc/sys/kernel/random/uuid)")
-	return uuid
+	local raw = fs.readfile("/proc/sys/kernel/random/uuid")
+	if raw and raw ~= "" then
+		return trim(raw)
+	end
+	return trim(sys.exec("cat /proc/sys/kernel/random/uuid 2>/dev/null") or "")
 end
 
 function gen_random_char(length)
-	if not length then length = 8 end
-	return sys.exec("echo -n $(head /dev/urandom | tr -dc A-Za-z0-9 | head -c %s)" % length)
+	length = tonumber(length) or 8
+	if length < 1 then length = 8 end
+	local out = {}
+	local f = io.open("/dev/urandom", "rb")
+	if f then
+		while #out < length do
+			local chunk = f:read((length - #out) * 2)
+			if not chunk or #chunk == 0 then break end
+			for i = 1, #chunk do
+				local b = chunk:byte(i)
+				if b < 248 then
+					local idx = (b % 62) + 1
+					out[#out + 1] = _RAND_ALPHANUM:sub(idx, idx)
+					if #out >= length then break end
+				end
+			end
+		end
+		f:close()
+	end
+	if #out < length then
+		if not _rand_fallback_seeded then
+			local addr_seed = tonumber(tostring({}):match("0x(%x+)") or "0", 16) or 0
+			math.randomseed((os.time() + addr_seed) % 2147483647)
+			_rand_fallback_seeded = true
+		end
+		while #out < length do
+			local idx = math.random(1, 62)
+			out[#out + 1] = _RAND_ALPHANUM:sub(idx, idx)
+		end
+	end
+	return table.concat(out)
 end
 
 function chmod_755(file)

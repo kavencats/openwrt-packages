@@ -25,56 +25,6 @@ local active_socks_count = tonumber(self.active_socks_count) or 0
 	display: none !important;
 }
 
-.pw-sys-domain-bar {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px 12px;
-	margin-bottom: 10px;
-	padding: 9px 12px;
-	border-radius: 8px;
-	border: 1px solid rgba(127, 127, 127, 0.22);
-	background: rgba(127, 127, 127, 0.05);
-}
-.pw-sys-domain-pills {
-	display: inline-flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-}
-.pw-sys-dpill {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	padding: 4px 11px;
-	border-radius: 999px;
-	font-size: 12.5px;
-	font-weight: 600;
-	border: 1px solid rgba(127, 127, 127, 0.26);
-	background: rgba(127, 127, 127, 0.05);
-	color: inherit;
-	cursor: pointer;
-	transition: background 0.15s ease, border-color 0.15s ease;
-}
-.pw-sys-dpill:hover {
-	background: rgba(127, 127, 127, 0.12);
-}
-.pw-sys-dpill.is-active {
-	border-color: var(--pw-accent, #2563eb);
-	background: color-mix(in srgb, var(--pw-accent, #2563eb) 14%, transparent);
-	color: var(--pw-accent, #2563eb);
-}
-html[data-darkmode="true"] .pw-sys-dpill.is-active,
-html[data-pw-dark="1"] .pw-sys-dpill.is-active {
-	color: #60a5fa;
-	border-color: rgba(96, 165, 250, 0.45);
-	background: rgba(96, 165, 250, 0.16);
-}
-.pw-tab-hidden-by-group {
-	display: none !important;
-}
-
 #cbi-<%=appname%>-socks .td.cbi-value-field > div {
 	white-space: nowrap;
 }
@@ -167,9 +117,6 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 	const PW_TOTAL_RAM_MB = <%=total_ram_mb%>;
 	const PW_INIT_ACL_CNT = <%=active_acl_count%>;
 	const PW_INIT_SOCKS_CNT = <%=active_socks_count%>;
-	const OPS_TABS = { app_update: true, maintain: true };
-	const TUNING_TABS = { adv: true, forwarding: true, core: true, Socks: true, acl: true };
-	let currentSysGroup = "all";
 
 	function escHtml(s) {
 		return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
@@ -231,29 +178,6 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		}
 		return true;
 	}
-
-	window.pwFilterSysDomain = function(grp, autoSwitch) {
-		currentSysGroup = grp || "all";
-		document.querySelectorAll(".pw-sys-dpill[data-grp]").forEach(function(btn) {
-			btn.classList.toggle("is-active", btn.getAttribute("data-grp") === currentSysGroup);
-		});
-		const allTabNames = ["app_update", "maintain", "adv", "forwarding", "core", "Socks", "acl"];
-		let activeVisible = false;
-		let firstVisible = "";
-		allTabNames.forEach(function(tName) {
-			const li = findTabLi(tName);
-			if (!li) return;
-			let show = true;
-			if (currentSysGroup === "ops") show = !!OPS_TABS[tName];
-			else if (currentSysGroup === "tuning") show = !!TUNING_TABS[tName];
-			li.classList.toggle("pw-tab-hidden-by-group", !show);
-			if (show && !firstVisible) firstVisible = tName;
-			if (show && li.classList.contains("cbi-tab")) activeVisible = true;
-		});
-		if (autoSwitch && !activeVisible && firstVisible) {
-			switchGlobalSubTab(firstVisible);
-		}
-	};
 
 	function evaluateLiveGuardrails() {
 		const box = document.getElementById("pw_sys_guardrail_box");
@@ -333,29 +257,17 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		}).join("");
 	}
 
-	function mountSystemDomainHeader() {
-		if (document.getElementById("pw_sys_domain_header")) return;
+	function mountSystemGuardrailBox() {
+		if (document.getElementById("pw_sys_guardrail_box")) return;
 		const globalNode = document.getElementById("cbi-<%=appname%>-" + global_id);
 		const globalSec = (globalNode && globalNode.closest && globalNode.closest(".cbi-section")) || globalNode;
 		const tabMenu = globalSec && globalSec.querySelector("ul.cbi-tabmenu");
 		if (!tabMenu || !tabMenu.parentNode) return;
 
-		const wrap = document.createElement("div");
-		wrap.id = "pw_sys_domain_header";
-		const ramBadge = PW_TOTAL_RAM_MB > 0
-			? '<span class="pw-pill ' + (PW_TOTAL_RAM_MB <= 256 ? 'pw-pill-amber' : 'pw-pill-slate') + '" style="font-size:11.5px;">RAM: ' + PW_TOTAL_RAM_MB + ' MB</span>'
-			: '';
-		wrap.innerHTML = '<div class="pw-sys-domain-bar">'
-			+ '<div class="pw-sys-domain-pills">'
-			+ '<button type="button" class="pw-bare-btn pw-sys-dpill is-active" data-grp="all" onclick="pwFilterSysDomain(\'all\', false)"><%:All Modules%></button>'
-			+ '<button type="button" class="pw-bare-btn pw-sys-dpill" data-grp="ops" onclick="pwFilterSysDomain(\'ops\', true)">🛠 <%:Daily Maintenance%></button>'
-			+ '<button type="button" class="pw-bare-btn pw-sys-dpill" data-grp="tuning" onclick="pwFilterSysDomain(\'tuning\', true)">⚙ <%:Engine & Protocol Tuning%></button>'
-			+ '</div>'
-			+ '<div style="display:inline-flex;align-items:center;gap:8px;">' + ramBadge + '</div>'
-			+ '</div>'
-			+ '<div id="pw_sys_guardrail_box" style="display:none;flex-direction:column;gap:8px;margin-bottom:10px;"></div>';
-
-		tabMenu.parentNode.insertBefore(wrap, tabMenu);
+		const box = document.createElement("div");
+		box.id = "pw_sys_guardrail_box";
+		box.style.cssText = "display:none;flex-direction:column;gap:8px;margin-bottom:10px;";
+		tabMenu.parentNode.insertBefore(box, tabMenu);
 		evaluateLiveGuardrails();
 	}
 
@@ -463,10 +375,6 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 			const qp = new URLSearchParams(window.location.search || "");
 			const qTab = qp.get("tab");
 			if (qTab) targetTab = qTab;
-			const qGrp = qp.get("group");
-			if (qGrp === "ops" || qGrp === "tuning") {
-				window.pwFilterSysDomain(qGrp, !targetTab);
-			}
 		} catch (e) {}
 		if (!targetTab && window.location.hash && window.location.hash.length > 1) {
 			targetTab = window.location.hash.slice(1);
@@ -479,10 +387,6 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 			}
 		} catch (e) {}
 		if (!targetTab) return;
-		const li = findTabLi(targetTab);
-		if (li && li.classList.contains("pw-tab-hidden-by-group")) {
-			window.pwFilterSysDomain("all", false);
-		}
 		if (!switchGlobalSubTab(targetTab)) return;
 		if (window.location.hash === ("#" + targetTab) && window.history && window.history.replaceState) {
 			window.history.replaceState(null, "", window.location.pathname + window.location.search);
@@ -520,7 +424,7 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		mountAclTab();
 		mountSocksTab();
 		mountMaintainSections();
-		mountSystemDomainHeader();
+		mountSystemGuardrailBox();
 		document.addEventListener("change", evaluateLiveGuardrails);
 		document.addEventListener("input", function(ev) {
 			if (ev.target && ev.target.name && ev.target.name.indexOf("dns_coop_port") !== -1) {
@@ -644,7 +548,7 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		mountCategorizedSections();
 		mountAclTab();
 		mountSocksTab();
-		mountSystemDomainHeader();
+		mountSystemGuardrailBox();
 		const socks = document.getElementById("cbi-<%=appname%>-socks");
 		if (socks) {
 			const rows = socks.getElementsByClassName("cbi-section-table-row");

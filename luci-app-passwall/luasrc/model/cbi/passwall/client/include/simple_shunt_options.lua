@@ -183,7 +183,32 @@ if not is_returnhome then
 	o.rmempty = false
 end
 
-add_params_divider("_div_spl_probe", translate("FakeDNS & Engine Tuning"), translate("Virtual IP acceleration and collapsible core probe / rule-set parameters"), false)
+if has_singbox then
+	add_params_divider("_div_spl_rs", translate("Rule Set Settings"), translate("Remote rule-set mirror source and auto-refresh interval"), false)
+
+	o = add_option(Value, "ruleset_url_base", translate("Rule Set Source"),
+		translate("Source used to resolve built-in rule set identifiers from MetaCubeX/meta-rules-dat."))
+	for _, b in ipairs(simple_util.RULESET_URL_BASES) do
+		o:value(b.key, translate(b.label))
+	end
+	o.default = simple_util.DEFAULT_RULESET_BASE
+	o.rmempty = false
+	o.cfgvalue = function(self, section)
+		local v = api.trim(tostring(m:get(current_node_id, self.option) or ""))
+		return (v ~= "") and v or simple_util.DEFAULT_RULESET_BASE
+	end
+
+	o = add_option(Value, "ruleset_update_interval", translate("Rule Set Update Interval"),
+		translate("Refresh interval for remote rule sets, e.g. 1d or 12h."))
+	o.default = simple_util.DEFAULT_UPDATE_INTERVAL
+	o.placeholder = simple_util.DEFAULT_UPDATE_INTERVAL
+	o.cfgvalue = function(self, section)
+		local v = api.trim(tostring(m:get(current_node_id, self.option) or ""))
+		return (v ~= "") and v or simple_util.DEFAULT_UPDATE_INTERVAL
+	end
+end
+
+add_params_divider("_div_spl_probe", translate("FakeDNS & Engine Tuning"), translate("Virtual IP acceleration and collapsible core probe / strategy parameters"), false)
 
 o = add_option(Flag, "fakedns", '<a style="color:#FF8C00">FakeDNS</a>' .. " " .. translate("Main switch"),
 	translate("Use FakeDNS work in the domain that proxy.") .. "<br>" ..
@@ -196,7 +221,6 @@ end
 
 local spl_adv_fields = {
 	"health_check_interval", "failback_tolerance",
-	"_div_spl_rs", "ruleset_url_base", "ruleset_update_interval",
 	"domainStrategy", "domainMatcher"
 }
 local spl_adv_js = '["' .. table.concat(spl_adv_fields, '","') .. '"]'
@@ -204,15 +228,11 @@ local spl_adv_js = '["' .. table.concat(spl_adv_fields, '","') .. '"]'
 o = add_option(DummyValue, "_spl_engine_adv_collapse", translate("Advanced Engine Parameters"))
 o.rawhtml = true
 o.cfgvalue = function(self, section)
-	local cur_hc = api.trim(tostring(m:get(section, "health_check_interval") or ""))
-	local cur_ft = api.trim(tostring(m:get(section, "failback_tolerance") or ""))
-	local cur_rb = api.trim(tostring(m:get(section, "ruleset_url_base") or ""))
-	local cur_ri = api.trim(tostring(m:get(section, "ruleset_update_interval") or ""))
-	local cur_ds = api.trim(tostring(m:get(section, "domainStrategy") or ""))
+	local cur_hc = api.trim(tostring(m:get(current_node_id, "health_check_interval") or ""))
+	local cur_ft = api.trim(tostring(m:get(current_node_id, "failback_tolerance") or ""))
+	local cur_ds = api.trim(tostring(m:get(current_node_id, "domainStrategy") or ""))
 	local has_custom = (cur_hc ~= "" and cur_hc ~= simple_util.DEFAULT_HEALTH_INTERVAL)
 		or (cur_ft ~= "" and cur_ft ~= tostring(simple_util.DEFAULT_FAILBACK_TOLERANCE))
-		or (cur_rb ~= "" and cur_rb ~= simple_util.DEFAULT_RULESET_BASE)
-		or (cur_ri ~= "" and cur_ri ~= simple_util.DEFAULT_UPDATE_INTERVAL)
 		or (cur_ds ~= "" and cur_ds ~= "IPIfNonMatch")
 	return string.format([[
 		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_spl_engine_adv"
@@ -228,10 +248,10 @@ o.cfgvalue = function(self, section)
 		</script>
 	]],
 	spl_adv_js,
-	translate("Show Probe, Rule-Set & Core Strategy Options"),
-	translate("Hide Probe, Rule-Set & Core Strategy Options"),
-	translate("Show Probe, Rule-Set & Core Strategy Options"),
-	translate("Automatically filters options for the selected core (Sing-Box .srs rule-set & failback tolerance, or Xray domain strategy)."),
+	translate("Show Probe & Core Strategy Options"),
+	translate("Hide Probe & Core Strategy Options"),
+	translate("Show Probe & Core Strategy Options"),
+	translate("Automatically filters options for the selected core (Sing-Box failback tolerance or Xray domain strategy)."),
 	spl_adv_js,
 	has_custom and "false" or "true")
 end
@@ -247,21 +267,6 @@ if has_singbox then
 	o.datatype = "range(1,30000)"
 	o.default = tostring(simple_util.DEFAULT_FAILBACK_TOLERANCE)
 	o.placeholder = tostring(simple_util.DEFAULT_FAILBACK_TOLERANCE)
-
-	add_params_divider("_div_spl_rs", translate("Rule Set Settings"), translate("Remote rule-set mirror source and auto-refresh interval"), false)
-
-	o = add_option(Value, "ruleset_url_base", translate("Rule Set Source"),
-		translate("Source used to resolve built-in rule set identifiers from MetaCubeX/meta-rules-dat."))
-	for _, b in ipairs(simple_util.RULESET_URL_BASES) do
-		o:value(b.key, translate(b.label))
-	end
-	o.default = simple_util.DEFAULT_RULESET_BASE
-	o.rmempty = false
-
-	o = add_option(Value, "ruleset_update_interval", translate("Rule Set Update Interval"),
-		translate("Refresh interval for remote rule sets, e.g. 1d or 12h."))
-	o.default = simple_util.DEFAULT_UPDATE_INTERVAL
-	o.placeholder = simple_util.DEFAULT_UPDATE_INTERVAL
 end
 
 if has_xray then

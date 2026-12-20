@@ -351,6 +351,9 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 					alert((res && res.message) ? res.message : "<%:Error%>");
 					return;
 				}
+				if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
+					try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+				}
 				if (fromDiag) {
 					var fb = document.getElementById("pw_diag_pin_feedback");
 					if (fb) {

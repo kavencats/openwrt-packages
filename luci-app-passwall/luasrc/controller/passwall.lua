@@ -3044,6 +3044,26 @@ end
 local function persist_uci_without_procd_reload()
 	uci:save(c_config)
 	uci_save(true, false)
+	return api.count_uci_changes(uci)
+end
+
+local function get_shunt_rule_anchor_indices(exclude_rid)
+	local first_rule_idx = nil
+	local after_device_idx = nil
+	uci_foreach("simple_shunt_rule", function(r)
+		local idx = tonumber(r[".index"])
+		if idx and r[".name"] ~= exclude_rid then
+			if not first_rule_idx or idx < first_rule_idx then
+				first_rule_idx = idx
+			end
+			if r.sources and ((type(r.sources) == "table" and #r.sources > 0) or (type(r.sources) == "string" and r.sources ~= "")) then
+				if not after_device_idx or (idx + 1) > after_device_idx then
+					after_device_idx = idx + 1
+				end
+			end
+		end
+	end)
+	return first_rule_idx, (after_device_idx or first_rule_idx)
 end
 
 local function trigger_background_service_reload()
@@ -3100,8 +3120,13 @@ function live_switch_data()
 	local simple_util = require "luci.passwall.util_simple_shunt"
 	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
 	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local fo_target = fo_active and (api.get_cache_var("FAILOVER_TARGET") or "") or ""
 	local cfg_node = uci_get("@global[0]", "node") or ""
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node
+	if run_node == "socks_failover" or (fo_active and fo_target == "global") then
+		run_node = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or cfg_node
+	end
 	local shunt_id = simple_util.ensure_singleton_shunt()
 	local shunt_sec = (shunt_id and uci_get(shunt_id)) or {}
 	local is_shunt = (cfg_node ~= "" and uci_get(cfg_node, "protocol") == "_shunt")
@@ -3170,6 +3195,9 @@ function live_switch_data()
 	end)
 
 	local eff_def = simple_util.get_effective_default_node(shunt_sec)
+	if is_shunt and fo_active and (fo_target == "shunt" or api.get_cache_var("FAILOVER_SHUNT_NODE") == shunt_id) then
+		eff_def = api.get_cache_var("socks_failover") or eff_def
+	end
 	http_write_json({
 		ok = true,
 		enabled = g_enabled,
@@ -3181,7 +3209,7 @@ function live_switch_data()
 		is_shunt = is_shunt,
 		shunt_default_node = eff_def,
 		failover_enable = (uci_get("@global[0]", "failover_enable") == "1"),
-		failover_active = (default_acl_on and api.get_cache_var("FAILOVER_ACTIVE") == "1"),
+		failover_active = fo_active,
 		clash_api_ready = (proxies_map ~= nil),
 		pools = pools,
 		rules = rules,
@@ -3208,6 +3236,9 @@ local function resolve_clash_target_tag(scope, target)
 end
 
 local function format_active_status_label()
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local fo_target = fo_active and (api.get_cache_var("FAILOVER_TARGET") or "") or ""
 	local g_node = uci_get("@global[0]", "node") or ""
 	if g_node == "" then return i18n.translate("Not Set"), false end
 	local nsec = uci_get(g_node)
@@ -3215,6 +3246,9 @@ local function format_active_status_label()
 	if nsec.protocol == "_shunt" then
 		local simple_util = require "luci.passwall.util_simple_shunt"
 		local eff_def = simple_util.get_effective_default_node(nsec)
+		if fo_active and (fo_target == "shunt" or api.get_cache_var("FAILOVER_SHUNT_NODE") == g_node) then
+			eff_def = api.get_cache_var("socks_failover") or eff_def
+		end
 		local sub_lbl = ""
 		if eff_def == "_direct" then
 			sub_lbl = i18n.translate("Direct Connection")
@@ -3224,6 +3258,10 @@ local function format_active_status_label()
 			sub_lbl = get_node_short_remark(eff_def) or eff_def
 		end
 		return i18n.translate("Simple Shunt") .. (sub_lbl ~= "" and (" → " .. sub_lbl) or ""), true
+	end
+	if fo_active and fo_target == "global" then
+		local fo_act = api.get_cache_var("socks_failover") or g_node
+		return i18n.translate("Smart Optimal") .. " → " .. (get_node_short_remark(fo_act) or fo_act), false
 	end
 	return get_node_short_remark(g_node) or g_node, false
 end
@@ -3284,10 +3322,11 @@ function live_switch_outbound()
 			if uci_get("@global[0]", "dns_mode") ~= new_dns_mode then
 				uci_set("@global[0]", "dns_mode", new_dns_mode)
 			end
+			uci_set("@global[0]", "node", target)
 		else
+			uci_set("@global[0]", "node", target)
 			ensure_normal_dns_mode()
 		end
-		uci_set("@global[0]", "node", target)
 		local prev_is_shunt = (prev_val ~= "" and uci_get(prev_val, "protocol") == "_shunt")
 		if not prev_is_shunt and t_proto ~= "_shunt" then
 			selector_tag = "psw-live"
@@ -3324,7 +3363,12 @@ function live_switch_outbound()
 	local fo_target = fo_active and (api.get_cache_var("FAILOVER_TARGET") or "") or ""
 	if g_enabled and default_acl_on and fo_active and not target:find("^_") and uci_get(target, "protocol") ~= "_shunt" then
 		if (scope == "global" and fo_target == "global") or (scope == "shunt_default" and fo_target == "shunt") then
-			persist_uci_without_procd_reload()
+			local rem_changes = persist_uci_without_procd_reload()
+			api.set_cache_var("socks_failover", target)
+			api.set_cache_var("FAILOVER_MAIN_NODE", target)
+			if scope == "global" and api.get_cache_var("ACL_GLOBAL_node") ~= "socks_failover" then
+				api.set_cache_var("ACL_GLOBAL_node", target)
+			end
 			ensure_vps_firewall_bypass(target)
 			local cmd = string.format(
 				"( NO_REC_PROCESS=1 /usr/share/passwall/app.sh socks_node_switch flag=socks_failover new_node=%s manual=1 ) </dev/null >/dev/null 2>&1 &",
@@ -3339,6 +3383,7 @@ function live_switch_outbound()
 				target_remark = get_node_short_remark(target) or target,
 				node_label = lbl,
 				is_shunt = is_sh,
+				uci_changes_count = rem_changes,
 			})
 			return
 		end
@@ -3362,7 +3407,7 @@ function live_switch_outbound()
 				ensure_vps_firewall_bypass(target)
 				local _, put_code = clash_api_request("PUT", "/proxies/" .. selector_tag, { name = desired_tag })
 				if put_code == 200 or put_code == 204 then
-					persist_uci_without_procd_reload()
+					local rem_changes = persist_uci_without_procd_reload()
 					if scope == "global" then
 						api.set_cache_var("ACL_GLOBAL_node", target)
 					end
@@ -3374,6 +3419,7 @@ function live_switch_outbound()
 						target_remark = get_node_short_remark(target) or target,
 						node_label = lbl,
 						is_shunt = is_sh,
+						uci_changes_count = rem_changes,
 					})
 					return
 				end
@@ -3383,7 +3429,7 @@ function live_switch_outbound()
 
 	-- Fallback: topology changed or non-Clash-API core -> commit & async background reload
 	uci_set("@global[0]", "flush_set", "1")
-	persist_uci_without_procd_reload()
+	local rem_changes = persist_uci_without_procd_reload()
 	local reloaded = trigger_background_service_reload()
 	local lbl, is_sh = format_active_status_label()
 	http_write_json({
@@ -3393,6 +3439,7 @@ function live_switch_outbound()
 		target_remark = get_node_short_remark(target) or target,
 		node_label = lbl,
 		is_shunt = is_sh,
+		uci_changes_count = rem_changes,
 	})
 end
 
@@ -3522,6 +3569,7 @@ function shunt_rule_save()
 		return
 	end
 
+	local first_rule_idx = get_shunt_rule_anchor_indices(rid)
 	local is_new = false
 	if rid == "" then
 		is_new = true
@@ -3628,12 +3676,11 @@ function shunt_rule_save()
 	local net_v = api.trim(tostring(payload.network or ""))
 	if net_v ~= "" and net_v ~= "tcp,udp" then uci_set(rid, "network", net_v) else uci_del(rid, "network") end
 
-	if is_new and payload.place_top then
-		pcall(function() uci:reorder(c_config, rid, 0) end)
-	end
-
 	uci_set("@global[0]", "flush_set", "1")
-	persist_uci_without_procd_reload()
+	local rem_changes = persist_uci_without_procd_reload()
+	if is_new and payload.place_top and first_rule_idx then
+		api.sh_uci_reorder(c_config, rid, first_rule_idx, true)
+	end
 	local reloaded = false
 	if payload.apply then
 		reloaded = trigger_background_service_reload()
@@ -3646,6 +3693,7 @@ function shunt_rule_save()
 		remarks = remarks,
 		summary = simple_util.summarize_rule(updated),
 		reloaded = reloaded,
+		uci_changes_count = rem_changes,
 	})
 end
 
@@ -3657,11 +3705,11 @@ function shunt_rule_delete()
 	end
 	uci_del(rid)
 	uci_set("@global[0]", "flush_set", "1")
-	persist_uci_without_procd_reload()
+	local rem_changes = persist_uci_without_procd_reload()
 	if http.formvalue("apply") == "1" then
 		trigger_background_service_reload()
 	end
-	http_write_json({ ok = true })
+	http_write_json({ ok = true, uci_changes_count = rem_changes })
 end
 
 function shunt_rule_reorder()
@@ -3670,19 +3718,25 @@ function shunt_rule_reorder()
 		http_write_json({ ok = false })
 		return
 	end
-	local idx = 0
+	local first_rule_idx = get_shunt_rule_anchor_indices(nil) or 0
+	uci_set("@global[0]", "flush_set", "1")
+	local rem_changes = persist_uci_without_procd_reload()
+	local idx = first_rule_idx
+	local moved = false
 	for rid in order_str:gmatch("[^,%s]+") do
 		if rid:match("^[%w_%-]+$") and uci_get(rid) then
-			pcall(function() uci:reorder(c_config, rid, idx) end)
+			api.sh_uci_reorder(c_config, rid, idx, false)
 			idx = idx + 1
+			moved = true
 		end
 	end
-	uci_set("@global[0]", "flush_set", "1")
-	persist_uci_without_procd_reload()
+	if moved then
+		api.sh_uci_commit(c_config)
+	end
 	if http.formvalue("apply") == "1" then
 		trigger_background_service_reload()
 	end
-	http_write_json({ ok = true })
+	http_write_json({ ok = true, uci_changes_count = rem_changes })
 end
 
 local function modify_rule_list_file(filepath, entry, should_add)
@@ -3748,9 +3802,9 @@ function quick_pin_rule()
 				uci_set(aid, "udp_no_redir_ports", "1:65535")
 				uci_set("@global[0]", "acl_enable", "1")
 				uci_set("@global[0]", "flush_set", "1")
-				persist_uci_without_procd_reload()
+				local rem_changes = persist_uci_without_procd_reload()
 				local rel = trigger_background_service_reload()
-				http_write_json({ ok = true, reloaded = rel, summary = (dev_name ~= "" and dev_name or tok) .. " → " .. i18n.translate("Direct Connection") })
+				http_write_json({ ok = true, reloaded = rel, uci_changes_count = rem_changes, summary = (dev_name ~= "" and dev_name or tok) .. " → " .. i18n.translate("Direct Connection") })
 				return
 			end
 		end
@@ -3764,6 +3818,7 @@ function quick_pin_rule()
 		end
 		local rid = "spl_dev_" .. (tok:gsub("[^%w]", ""):lower():sub(1, 10))
 		local r_rmk = i18n.translate("Device Policy") .. ": " .. (dev_name ~= "" and dev_name or tok)
+		local first_rule_idx = get_shunt_rule_anchor_indices(rid)
 		if not uci_get(rid) then
 			uci:section(c_config, "simple_shunt_rule", rid)
 		end
@@ -3771,14 +3826,16 @@ function quick_pin_rule()
 		uci_set(rid, "remarks", r_rmk)
 		uci_set(rid, "sources", { tok })
 		uci_set(rid, "node", target_out)
-		pcall(function() uci:reorder(c_config, rid, 0) end)
 		if not is_shunt then
 			uci_set("@global[0]", "node", shunt_id)
 		end
 		uci_set("@global[0]", "flush_set", "1")
-		persist_uci_without_procd_reload()
+		local rem_changes = persist_uci_without_procd_reload()
+		if first_rule_idx then
+			api.sh_uci_reorder(c_config, rid, first_rule_idx, true)
+		end
 		local rel = trigger_background_service_reload()
-		http_write_json({ ok = true, reloaded = rel, summary = r_rmk })
+		http_write_json({ ok = true, reloaded = rel, uci_changes_count = rem_changes, summary = r_rmk })
 		return
 	end
 
@@ -3821,6 +3878,11 @@ function quick_pin_rule()
 				return
 			end
 			target_rmk = rsec.remarks or target_rid
+		end
+		local created_pin = false
+		local pin_anchor_idx = nil
+		if policy:find("^rule:") then
+			-- target_rid & target_rmk already resolved above
 		else
 			local p_node = "_default"
 			if policy == "direct" then
@@ -3837,17 +3899,13 @@ function quick_pin_rule()
 				p_node = policy:find("^node:") and policy:sub(6) or "_default"
 			end
 			if not uci_get(target_rid) then
+				created_pin = true
+				local _, after_dev_idx = get_shunt_rule_anchor_indices(target_rid)
+				pin_anchor_idx = after_dev_idx
 				uci:section(c_config, "simple_shunt_rule", target_rid)
 				uci_set(target_rid, "enabled", "1")
 				uci_set(target_rid, "remarks", target_rmk)
 				uci_set(target_rid, "node", p_node)
-				local insert_idx = 0
-				uci_foreach("simple_shunt_rule", function(r)
-					if r[".name"] ~= target_rid and #(simple_util.to_array(r.sources)) > 0 then
-						insert_idx = insert_idx + 1
-					end
-				end)
-				pcall(function() uci:reorder(c_config, target_rid, insert_idx) end)
 			else
 				uci_set(target_rid, "enabled", "1")
 				if policy:find("^node:") then
@@ -3866,9 +3924,12 @@ function quick_pin_rule()
 			uci_set(target_rid, field, arr)
 		end
 		uci_set("@global[0]", "flush_set", "1")
-		persist_uci_without_procd_reload()
+		local rem_changes = persist_uci_without_procd_reload()
+		if created_pin and pin_anchor_idx then
+			api.sh_uci_reorder(c_config, target_rid, pin_anchor_idx, true)
+		end
 		local rel = trigger_background_service_reload()
-		http_write_json({ ok = true, reloaded = rel, summary = clean_v .. " → " .. target_rmk })
+		http_write_json({ ok = true, reloaded = rel, uci_changes_count = rem_changes, summary = clean_v .. " → " .. target_rmk })
 		return
 	end
 
@@ -3881,11 +3942,11 @@ function quick_pin_rule()
 	modify_rule_list_file(f_block, clean_v, policy == "block")
 	modify_rule_list_file(f_proxy, clean_v, policy ~= "direct" and policy ~= "block")
 	uci_set("@global[0]", "flush_set", "1")
-	persist_uci_without_procd_reload()
+	local rem_changes = persist_uci_without_procd_reload()
 	local rel = trigger_background_service_reload()
 	local pol_lbl = (policy == "direct") and i18n.translate("Direct List")
 		or ((policy == "block") and i18n.translate("Block List") or i18n.translate("Proxy List"))
-	http_write_json({ ok = true, reloaded = rel, summary = clean_v .. " → " .. pol_lbl })
+	http_write_json({ ok = true, reloaded = rel, uci_changes_count = rem_changes, summary = clean_v .. " → " .. pol_lbl })
 end
 
 function node_overview_data()

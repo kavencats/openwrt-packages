@@ -844,15 +844,25 @@ end
 					});
 				}
 				if (sel) {
-					try { sel.dispatchEvent(new Event("change", { bubbles: true })); } catch (e) {}
+					try {
+						sel._pwSyncing = true;
+						sel.dispatchEvent(new Event("change", { bubbles: true }));
+					} catch (e) {}
+					sel._pwSyncing = false;
 				}
 			};
+
+			function syncLuciUnsavedIndicator(res) {
+				if (res && typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
+					try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+				}
+			}
 
 			function syncGlobalNodeDropdownInDom(newKey, newLabel) {
 				var cands = document.querySelectorAll('select[id^="cbid.' + APPNAME + '."][id$=".node"]');
 				for (var i = 0; i < cands.length; i++) {
 					var id = cands[i].id;
-					if (id.indexOf(".@global[0].node") !== -1 || /^cbid\.[^.]+\.cfg[0-9a-f]+\.node$/i.test(id)) {
+					if (id.indexOf(".@global[0].node") !== -1 || id === "cbid." + APPNAME + ".global.node" || /^cbid\.[^.]+\.cfg[0-9a-f]+\.node$/i.test(id)) {
 						var secBox = cands[i].closest(".cbi-section-node");
 						if (!secBox || (secBox.id && secBox.id.indexOf("acl_rule") === -1 && secBox.id.indexOf("socks") === -1 && secBox.id.indexOf("simple_shunt_rule") === -1)) {
 							window.pwSyncNodeListValue(id, newKey, newLabel);
@@ -1061,6 +1071,7 @@ end
 							window.pwLoadLiveSwitch(false);
 							return;
 						}
+						syncLuciUnsavedIndicator(res);
 						if (res.mode === "hot") {
 							showLsToast("⚡ <%:Zero-reload switched (<10ms)%>: " + (res.target_remark || target), false);
 						} else if (res.mode === "reload") {

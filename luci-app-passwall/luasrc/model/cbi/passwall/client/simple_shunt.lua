@@ -272,8 +272,7 @@ o_banner.cfgvalue = function()
 	end
 
 	local drawer_btns = string.format(
-		[[<button class="btn cbi-button cbi-button-add" type="button" onclick="window.pwOpenShuntDrawer && window.pwOpenShuntDrawer('__new__', true)">+ %s</button> <button class="btn cbi-button cbi-button-add" type="button" onclick="window.pwOpenShuntDrawer && window.pwOpenShuntDrawer('__new__', false)">+ %s</button>]],
-		xml.pcdata(translate("Add Device Policy")),
+		[[<button class="btn cbi-button cbi-button-add" type="button" onclick="window.pwOpenShuntDrawer && window.pwOpenShuntDrawer('__new__', false)">+ %s</button>]],
 		xml.pcdata(translate("Quick New Rule")))
 
 	local urltest_btn = string.format(

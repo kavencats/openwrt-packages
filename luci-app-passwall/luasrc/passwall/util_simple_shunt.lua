@@ -2561,7 +2561,7 @@ function ensure_singleton_shunt()
 	end
 
 	if changed then
-		api.uci_save(uci, cfg, true, true)
+		api.uci_save(uci, cfg, true, false)
 	end
 	return SINGLETON_ID, changed
 end

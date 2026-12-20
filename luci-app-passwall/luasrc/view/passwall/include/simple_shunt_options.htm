@@ -373,8 +373,14 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			}, 3600);
 		}
 
+		function syncLuciUnsavedIndicator(res) {
+			if (res && typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
+				try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+			}
+		}
+
 		function maybeHotSwitchDropdown(targetEl) {
-			if (!IS_ACTIVE_SHUNT || !targetEl || targetEl.tagName !== "SELECT") return;
+			if (!IS_ACTIVE_SHUNT || !targetEl || targetEl._pwSyncing || targetEl.tagName !== "SELECT") return;
 			const hotChk = document.getElementById("pw_spl_instant_hot");
 			if (!hotChk || !hotChk.checked) return;
 			const id = targetEl.id || "";
@@ -398,6 +404,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				.then(function(r) { return r.json(); })
 				.then(function(res) {
 					if (!res || !res.ok) return;
+					syncLuciUnsavedIndicator(res);
 					if (res.mode === "hot") {
 						showSplHotToast("⚡ <%:Zero-reload switched (<10ms)%>: " + (res.target_remark || targetEl.value), false);
 					} else if (res.mode === "reload") {
@@ -536,6 +543,10 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			if (!removed) next.push(tok);
 			ta.value = next.join("\n");
 			window.pwRefreshDeviceChipHighlights();
+			if (!removed && !drCurrentId) {
+				const topChk = document.getElementById("pw_dr_place_top");
+				if (topChk) topChk.checked = true;
+			}
 			const rmkInp = document.getElementById("pw_dr_remarks");
 			if (!removed && rmkInp && !rmkInp.value.trim()) {
 				rmkInp.value = "<%:Device Policy%>: " + (d.name || tok);
@@ -646,6 +657,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 						alert((res && res.message) ? res.message : "<%:Error%>");
 						return;
 					}
+					syncLuciUnsavedIndicator(res);
 					window.pwCloseShuntDrawer();
 					window.location.reload();
 				})
@@ -665,6 +677,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				.then(function(r) { return r.json(); })
 				.then(function(res) {
 					if (res && res.ok) {
+						syncLuciUnsavedIndicator(res);
 						window.pwCloseShuntDrawer();
 						window.location.reload();
 					}
@@ -720,10 +733,12 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 			const fbRow = findSimpleRow("default_fallback_nodes");
 			if (fbRow) {
+				fbRow.classList.toggle("shunt_hidden", !isProxyDef);
 				fbRow.style.display = isProxyDef ? "" : "none";
 			}
 			const preRow = findSimpleRow("default_proxy_tag");
 			if (preRow) {
+				preRow.classList.toggle("shunt_hidden", !isProxyDef);
 				preRow.style.display = isProxyDef ? "" : "none";
 			}
 
@@ -733,20 +748,21 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			ADV_OPTS.forEach(function(opt) {
 				const row = findSimpleRow(opt);
 				if (!row) return;
+				let hide = false;
 				if (XRAY_ONLY_OPTS[opt] && !isXray) {
-					row.style.display = "none";
+					hide = true;
 				} else if (SINGBOX_ONLY_OPTS[opt] && isXray) {
-					row.style.display = "none";
+					hide = true;
 				} else if (opt === "default_fakedns") {
-					row.style.display = (isProxyDef && isFakeOn) ? "" : "none";
+					hide = !(isProxyDef && isFakeOn);
 				} else if (opt === "simple_kernel_bypass") {
 					const tkChk = document.getElementById("cbid.<%=config%>.<%=section_id%>.simple_takeover");
-					row.style.display = (!tkChk || tkChk.checked) ? "" : "none";
+					hide = !(!tkChk || tkChk.checked);
 				} else if (opt === "ruleset_update_interval") {
-					row.style.display = (isXray || isLocalRs) ? "none" : "";
-				} else {
-					row.style.display = "";
+					hide = (isXray || isLocalRs);
 				}
+				row.classList.toggle("shunt_hidden", hide);
+				row.style.display = hide ? "none" : "";
 			});
 
 			return isFakeOn;

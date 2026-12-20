@@ -3511,20 +3511,20 @@ msgstr "删除所有订阅节点将导致当前活跃连接停止或自动回退
 msgid "FakeDNS & Engine Tuning"
 msgstr "FakeDNS 与引擎调优"
 
-msgid "Virtual IP acceleration and collapsible core probe / rule-set parameters"
-msgstr "虚拟 IP 加速及可折叠的核心探测与规则集底层参数"
+msgid "Virtual IP acceleration and collapsible core probe / strategy parameters"
+msgstr "虚拟 IP 加速及可折叠的核心探测与底层策略参数"
 
 msgid "Advanced Engine Parameters"
 msgstr "高级引擎参数"
 
-msgid "Show Probe, Rule-Set & Core Strategy Options"
-msgstr "展开探测周期、规则集源与核心策略选项"
+msgid "Show Probe & Core Strategy Options"
+msgstr "展开探测周期与核心策略选项"
 
-msgid "Hide Probe, Rule-Set & Core Strategy Options"
-msgstr "收起探测周期、规则集源与核心策略选项"
+msgid "Hide Probe & Core Strategy Options"
+msgstr "收起探测周期与核心策略选项"
 
-msgid "Automatically filters options for the selected core (Sing-Box .srs rule-set & failback tolerance, or Xray domain strategy)."
-msgstr "自动按当前所选分流核心过滤专属参数（Sing-Box 规则集源与回切容忍度，或 Xray 域名解析策略）。"
+msgid "Automatically filters options for the selected core (Sing-Box failback tolerance or Xray domain strategy)."
+msgstr "自动按当前所选分流核心过滤专属参数（Sing-Box 回切容忍度，或 Xray 域名解析策略）。"
 
 msgid "Save & Enable Smart Optimal"
 msgstr "保存并启用智能优选"
@@ -3924,7 +3924,7 @@ msgid "System & Advanced"
 msgstr "系统与高级"
 
 msgid "Shunt & Device Pipeline"
-msgstr "分流与设备流水线"
+msgstr "分流与设备自动化"
 
 msgid "Custom Lists & Geo Rules"
 msgstr "自定义名单与规则库"
@@ -3933,7 +3933,7 @@ msgid "LAN Device Instances (ACL)"
 msgstr "独立设备实例 (ACL)"
 
 msgid "Zero-Reload Live Switchboard"
-msgstr "零刷新热控驾驶舱"
+msgstr "零刷新热切面板"
 
 msgid "Live Switch"
 msgstr "热切面板"
