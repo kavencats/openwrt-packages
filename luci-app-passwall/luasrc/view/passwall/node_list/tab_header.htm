@@ -231,8 +231,8 @@ local sub_count = tonumber(self.sub_count) or 0
 						var eTxt = s.expired_date;
 						if (typeof s.days_left === "number") {
 							if (s.days_left < 0) { eCls = "pw-pill-red"; eTxt += " (<%:Expired%>)"; }
-							else if (s.days_left <= 7) { eCls = "pw-pill-red"; eTxt += " (" + s.days_left + "d)"; }
-							else if (s.days_left <= 15) { eCls = "pw-pill-amber"; eTxt += " (" + s.days_left + "d)"; }
+							else if (s.days_left <= 7) { eCls = "pw-pill-red"; eTxt += " (" + "<%:%d days left%>".replace("%d", s.days_left) + ")"; }
+							else if (s.days_left <= 15) { eCls = "pw-pill-amber"; eTxt += " (" + "<%:%d days left%>".replace("%d", s.days_left) + ")"; }
 						}
 						expBadge = '<span class="pw-pill ' + eCls + '" style="font-size:11px;">' + pwOvEsc(eTxt) + '</span>';
 					}
@@ -292,7 +292,7 @@ local sub_count = tonumber(self.sub_count) or 0
 					var statusPill = !hasCands
 						? '<span class="pw-pill pw-pill-slate" style="font-size:11px;">0</span>'
 						: (p.is_live
-							? '<span class="pw-pill pw-pill-green" style="font-size:11px;">● LIVE · ' + p.count + '</span>'
+							? '<span class="pw-pill pw-pill-green" style="font-size:11px;">● <%:Active%> · ' + p.count + '</span>'
 							: '<span class="pw-pill pw-pill-blue" style="font-size:11px;">' + p.count + ' <%:candidates%></span>');
 					var activeTxt = hasCands
 						? pwOvEsc(p.active_remark || "-")

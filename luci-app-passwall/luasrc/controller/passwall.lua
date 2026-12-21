@@ -28,9 +28,10 @@ function index()
 	entry({"admin", "services", appname}).dependent = true
 	entry({"admin", "services", appname, "show"}, call("show_menu")).leaf = true
 	entry({"admin", "services", appname, "hide"}, call("hide_menu")).leaf = true
+	entry({"admin", "services", appname, "flush_menu_cache"}, call("flush_menu_cache")).leaf = true
 	entry({"admin", "services", appname, "ip"}, call('check_ip')).leaf = true
 	local e
-	if api.uci_get_c("@global[0]", "hide_from_luci") ~= "1" then
+	if not api.is_main_menu_hidden() then
 		e = entry({"admin", "services", appname}, alias("admin", "services", appname, "settings"), _("Pass Wall"), -1)
 	else
 		e = entry({"admin", "services", appname}, alias("admin", "services", appname, "settings"), nil, -1)
@@ -62,7 +63,7 @@ function index()
 	entry({"admin", "services", appname, "acl_config"}, cbi(appname .. "/client/acl_config")).leaf = true
 
 	--[[ Server (auto-consolidated unless enabled or pinned) ]]
-	if api.uci_get_s("global", "enable") == "1" or api.uci_get_c("@global_other[0]", "show_server_menu") == "1" then
+	if api.is_server_menu_visible() then
 		entry({"admin", "services", appname, "server"}, cbi(appname .. "/server/index"), _("Server-Side"), 6).leaf = true
 	else
 		entry({"admin", "services", appname, "server"}, cbi(appname .. "/server/index")).leaf = true
@@ -165,16 +166,22 @@ end
 
 function show_menu()
 	api.sh_uci_del(c_config, "@global[0]", "hide_from_luci", true)
-	api.remove("/tmp/luci-*")
-	luci.sys.call("/etc/init.d/rpcd restart >/dev/null")
+	api.flush_luci_menu_cache()
 	http.redirect(api.url())
 end
 
 function hide_menu()
 	api.sh_uci_set(c_config, "@global[0]", "hide_from_luci", "1", true)
-	api.remove("/tmp/luci-*")
-	luci.sys.call("/etc/init.d/rpcd restart >/dev/null")
+	api.flush_luci_menu_cache()
 	http.redirect(luci.dispatcher.build_url("admin", "status", "overview"))
+end
+
+function flush_menu_cache()
+	api.flush_luci_menu_cache()
+	http_write_json({
+		ok = true,
+		server_menu_visible = api.is_server_menu_visible(),
+	})
 end
 
 function link_add_node()
@@ -531,7 +538,7 @@ function get_chinadns_log()
 	if not flag:match("^[%w_%-]+$") then return end
 	local path = api.TMP_PATH .. "/acl/" .. flag .. "/chinadns_ng.log"
 	if flag ~= "default" then
-		local global_node = uci_get("@global[0]", "node") or "nil"
+		local global_node = api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or "nil"
 		local acl_node = uci_get(flag, "node") or "nil"
 		local use_global_config = uci_get(flag, "use_global_config") == "1"
 		if (use_global_config or acl_node == global_node) and uci_get("@global[0]", "enabled") == "1" then
@@ -896,43 +903,90 @@ end
 function connect_status()
 	local e = {}
 	e.use_time = ""
-	local url = http.formvalue("url")
-	if not url or url == "" then
+	local url = http.formvalue("url") or ""
+	if not url:match("^https?://[%w%.%-_~:/%?#@!%$&'%(%)%*%+,;=%%]+$") then
 		http_write_json(e)
 		return
 	end
-	local aliyun = string.find(url, "aliyun")
+	local probe_type = http.formvalue("type") or ""
+	local is_cn_target = (probe_type == "aliyun" or probe_type == "baidu" or probe_type == "china"
+		or url:find("alidns.com", 1, true) ~= nil or url:find("aliyun", 1, true) ~= nil or url:find("baidu", 1, true) ~= nil)
 	local is_rh = api.is_returnhome_mode()
-	local chn_list = uci_get("@global[0]", "chn_list") or "direct"
-	local gfw_list = uci_get("@global[0]", "use_gfw_list") or "1"
-	local proxy_mode = uci_get("@global[0]", "tcp_proxy_mode") or "proxy"
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local chn_list = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
+	local proxy_mode = uci_get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
 	local localhost_proxy = uci_get("@global[0]", "localhost_proxy") or "1"
-	local socks_server = (localhost_proxy == "0") and api.get_cache_var("GLOBAL_SOCKS_server") or ""
-	local run_node = api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or ""
+	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or "") or ""
 	local is_shunt = (run_node ~= "" and uci_get(run_node, "protocol") == "_shunt")
+	local socks_server = ""
+	if default_acl_on and localhost_proxy == "0" then
+		local live_socks = api.get_cache_var("GLOBAL_SOCKS_server") or ""
+		if is_shunt then
+			socks_server = live_socks
+		else
+			local fo_active = (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+			local fo_is_clash = fo_active and (api.get_cache_var("FAILOVER_BACKEND") == "clash_api")
+			local fo_port = (fo_active and not fo_is_clash) and (api.get_cache_var("FAILOVER_PORT") or "") or ""
+			socks_server = (fo_port ~= "") and ("127.0.0.1:" .. fo_port) or live_socks
+		end
+	end
 	local curl_args = "-A 'Mozilla/5.0' -w '%{http_code}:%{time_pretransfer}:%{time_starttransfer}' " .. util.shellquote(url)
-	if socks_server and socks_server ~= "" then
+	if socks_server ~= "" then
+		local is_global_proxy = (chn_list == "0" and proxy_mode ~= "disable")
 		if is_shunt then
 			-- Simple Shunt's local socks-in executes the full shunt rule engine (both direct and proxied rules)
 			curl_args = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " " .. curl_args
 		elseif is_rh then
-			if (chn_list == "0" and gfw_list == "0" and proxy_mode == "proxy") or aliyun ~= nil then
+			if is_global_proxy or is_cn_target then
 				curl_args = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " " .. curl_args
 			end
-		elseif (chn_list == "0" and gfw_list == "0" and proxy_mode == "proxy") or aliyun == nil then
+		elseif is_global_proxy or not is_cn_target then
 			curl_args = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " " .. curl_args
 		end
 	end
-	local result = luci.sys.exec('curl_result=$(/usr/bin/curl --connect-timeout 3 --max-time 5 -o /dev/null -I -sk ' .. curl_args .. '); [ $? -eq 0 ] && printf "%s" "$curl_result"')
+	local is_ai_api_probe = (probe_type == "chatgpt" or probe_type == "claude"
+		or url:find("api.openai.com", 1, true) ~= nil
+		or url:find("api.anthropic.com", 1, true) ~= nil)
+	local is_light_get_probe = is_ai_api_probe
+		or url:find("dns.alidns.com/resolve", 1, true) ~= nil
+		or url:find("/generate_204", 1, true) ~= nil
+	local body_tmp = is_ai_api_probe and ("/tmp/pw_probe_" .. api.gen_random_char(6)) or "/dev/null"
+	local method_flag = is_light_get_probe and "" or "-I "
+	local cmd = string.format(
+		'curl_result=$(/usr/bin/curl --connect-timeout 3 --max-time 5 -o %s %s-sk %s); [ $? -eq 0 ] && printf "%%s" "$curl_result"',
+		util.shellquote(body_tmp), method_flag, curl_args
+	)
+	local result = luci.sys.exec(cmd)
+	local body_snip = ""
+	if body_tmp ~= "/dev/null" then
+		local f = io.open(body_tmp, "rb")
+		if f then
+			body_snip = (f:read(2048) or ""):lower()
+			f:close()
+		end
+		os.remove(body_tmp)
+	end
 	local code, pretransfer, starttransfer = result:match("^%s*(%d+):([%d%.]+):([%d%.]+)%s*$")
 	code, pretransfer, starttransfer = tonumber(code), tonumber(pretransfer), tonumber(starttransfer)
 	if code and code > 0 then e.http_code = code end
-	-- A completed HTTP response, including 4xx/5xx, confirms homepage connectivity.
+	-- A completed HTTP response, including 4xx/5xx, confirms connectivity.
 	if code and code >= 200 and code < 600 and pretransfer and pretransfer >= 0 and starttransfer and starttransfer > 0 and starttransfer >= pretransfer then
 		-- HTTP request latency excludes connection and TLS handshakes.
 		e.use_time = string.format("%.2f", (starttransfer - pretransfer) * 1000)
 		e.handshake_time = string.format("%.2f", pretransfer * 1000)
 		e.ping_type = "curl"
+		if is_ai_api_probe and code == 403 then
+			if body_snip:find("unsupported_country", 1, true)
+				or body_snip:find("not supported", 1, true)
+				or body_snip:find("unavailable_region", 1, true)
+				or body_snip:find("unavailable-in-region", 1, true)
+				or body_snip:find("country", 1, true)
+				or body_snip:find("region", 1, true) then
+				e.region_blocked = true
+			else
+				e.access_denied = true
+			end
+		end
 	end
 	http_write_json(e)
 end
@@ -1666,10 +1720,10 @@ function restore_backup()
 					api.log(" * PassWall 备份还原成功…")
 					api.log(" * 重启 PassWall 服务中…\n")
 					api.sh_uci_set(c_config, "@global[0]", "flush_set", "1", true)
-					luci.sys.call('/etc/init.d/passwall restart > /dev/null 2>&1 &')
+					luci.sys.call('(/etc/init.d/passwall restart) </dev/null >/dev/null 2>&1 &')
 				end
 				if type == "all" or type == "server" then
-					luci.sys.call('/etc/init.d/passwall_server restart > /dev/null 2>&1 &')
+					luci.sys.call('(/etc/init.d/passwall_server restart) </dev/null >/dev/null 2>&1 &')
 				end
 				result = { status = "success", message = "Upload completed", path = file_path }
 			else
@@ -2921,8 +2975,11 @@ function diag_domain()
 			end
 		end)
 		if matched_rule == "" then
-			if not is_ip_target and not is_rh and (snode.simple_china_dns or "1") == "1"
-				and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/passwall/rules/chnlist") or is_chn_ip) then
+			local kb_ok = simple_util.check_kernel_bypass_safety(snode)
+			local cn_dns_fb = simple_util.is_cn_dns_fallback_enabled(snode)
+			local is_cn_dom = (not is_ip_target) and cn_dns_fb
+				and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/passwall/rules/chnlist"))
+			if not is_rh and kb_ok and (is_chn_ip or is_cn_dom) then
 				matched_rule = i18n.translate("Mainland China Domestic Fallback")
 				matched_detail = is_chn_ip and "chnroute" or "geosite/cn"
 				outbound_label = i18n.translate("Direct Connection")
@@ -2936,7 +2993,7 @@ function diag_domain()
 			else
 				matched_rule = "Final (" .. i18n.translate("Default Outbound") .. ")"
 				outbound_label, verdict = resolve_target_display(eff_def, nil, "_direct")
-				dns_channel = (verdict == "direct") and i18n.translate("Direct DNS") or (global_fake and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS"))
+				dns_channel = (verdict == "direct" or is_cn_dom) and i18n.translate("Direct DNS") or (global_fake and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS"))
 			end
 		end
 	else
@@ -3827,6 +3884,18 @@ function quick_pin_rule()
 		uci_set(rid, "sources", { tok })
 		uci_set(rid, "node", target_out)
 		if not is_shunt then
+			local cur_def = uci_get(shunt_id, "default_node")
+			if not cur_def or cur_def == "" or (cur_def ~= "_direct" and cur_def ~= "_blackhole" and not uci_get(cur_def)) then
+				local seed_def = (g_node ~= "" and uci_get(g_node) and not (uci_get(g_node, "protocol") or ""):find("^_")) and g_node or simple_util.get_first_proxy_node_id()
+				if seed_def then
+					uci_set(shunt_id, "default_node", seed_def)
+				end
+			end
+			local stype = uci_get(shunt_id, "type") or "sing-box"
+			local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
+			if uci_get("@global[0]", "dns_mode") ~= new_dns_mode then
+				uci_set("@global[0]", "dns_mode", new_dns_mode)
+			end
 			uci_set("@global[0]", "node", shunt_id)
 		end
 		uci_set("@global[0]", "flush_set", "1")
@@ -3839,8 +3908,14 @@ function quick_pin_rule()
 		return
 	end
 
-	-- Domain or IP target
-	local clean_v = raw_val:gsub(":%d+$", "")
+	-- Domain or IP target (preserve bare IPv6 and strip [IPv6]:port or host:port safely)
+	local clean_v = raw_val:gsub("^%a[%w%+%-%.]*://", ""):gsub("[/%?#].*$", "")
+	if clean_v:sub(1, 1) == "[" then
+		clean_v = clean_v:match("^%[([^%]]+)%]") or clean_v
+	elseif select(2, clean_v:gsub(":", "")) == 1 then
+		clean_v = clean_v:gsub(":%d+$", "")
+	end
+	clean_v = api.trim(clean_v)
 	local is_ip = api.is_ip(clean_v)
 	if not is_ip then
 		clean_v = api.get_std_domain(clean_v):lower()
@@ -3941,6 +4016,13 @@ function quick_pin_rule()
 	modify_rule_list_file(f_direct, clean_v, policy == "direct")
 	modify_rule_list_file(f_block, clean_v, policy == "block")
 	modify_rule_list_file(f_proxy, clean_v, policy ~= "direct" and policy ~= "block")
+	if policy == "direct" then
+		uci_set("@global[0]", "use_direct_list", "1")
+	elseif policy == "block" then
+		uci_set("@global[0]", "use_block_list", "1")
+	else
+		uci_set("@global[0]", "use_proxy_list", "1")
+	end
 	uci_set("@global[0]", "flush_set", "1")
 	local rem_changes = persist_uci_without_procd_reload()
 	local rel = trigger_background_service_reload()
@@ -4048,11 +4130,13 @@ function node_overview_data()
 		}
 	end
 
-	push_pool_card("_ai_sticky", i18n.translate("AI Anti-Ban Sticky"), "spl-ai-sticky", api.get_ai_sticky_candidates(12))
-	for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
-		if dt.key ~= "_auto_keyword" then
-			local ptag = "spl-" .. dt.key:gsub("^_", ""):gsub("_", "-")
-			push_pool_card(dt.key, i18n.translate(dt.label), ptag, api.get_dynamic_shunt_candidates(dt.key, nil, 16))
+	if not api.is_returnhome_mode() then
+		push_pool_card("_ai_sticky", i18n.translate("AI Anti-Ban Sticky"), "spl-ai-sticky", api.get_ai_sticky_candidates(12))
+		for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+			if dt.key ~= "_auto_keyword" then
+				local ptag = "spl-" .. dt.key:gsub("^_", ""):gsub("_", "-")
+				push_pool_card(dt.key, i18n.translate(dt.label), ptag, api.get_dynamic_shunt_candidates(dt.key, nil, 16))
+			end
 		end
 	end
 

@@ -25,6 +25,28 @@ local active_socks_count = tonumber(self.active_socks_count) or 0
 	display: none !important;
 }
 
+.node-action-row > .node-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: 4px;
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+.lv-dropdown-container.node-action-row {
+	display: flex;
+	width: 100%;
+	align-items: center;
+}
+.cbi-section-table-row .td[data-widget="nodes_listvalue"] > .node-action-row {
+	flex-wrap: nowrap;
+}
+@media screen and (max-width: 600px) {
+	.lv-dropdown-container.node-action-row {
+		flex-wrap: wrap;
+	}
+}
+
 #cbi-<%=appname%>-socks .td.cbi-value-field > div {
 	white-space: nowrap;
 }
@@ -46,6 +68,13 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 }
 
 @media screen and (max-width: 1152px) {
+	.cbi-section-table-row .td[data-widget="nodes_listvalue"] > .node-action-row {
+		flex-wrap: wrap;
+	}
+	.node-action-row > .lv-dropdown-container {
+		flex-basis: 4.5em;
+	}
+
 	#cbi-<%=appname%>-socks .td.cbi-value-field > div {
 		white-space: normal;
 	}
@@ -179,7 +208,57 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		return true;
 	}
 
+	function toggleFieldRow(secSelector, optSuffix, visible) {
+		const root = secSelector ? document.querySelector(secSelector) : document;
+		if (!root) return;
+		const inp = root.querySelector('[name$=".' + optSuffix + '"], [id$=".' + optSuffix + '"]');
+		const row = (inp && inp.closest && inp.closest(".cbi-value"))
+			|| root.querySelector('[id$="-' + optSuffix + '"].cbi-value');
+		if (row) {
+			row.style.display = visible ? "" : "none";
+		}
+	}
+
+	function syncOtherPageDepends() {
+		const coopChk = document.querySelector('input[type="checkbox"][name$=".dns_coop_enable"]');
+		if (coopChk) {
+			toggleFieldRow(null, "dns_redirect", !coopChk.checked);
+			toggleFieldRow(null, "dns_coop_port", coopChk.checked);
+		}
+		const ipv6TpChk = document.querySelector('input[type="checkbox"][name$=".ipv6_tproxy"]');
+		if (ipv6TpChk) {
+			toggleFieldRow(null, "ipv6_leak_guard", !ipv6TpChk.checked);
+		}
+		const xraySec = '[id="cbi-<%=appname%>-@global_xray[0]"]';
+		const xrayRoot = document.querySelector(xraySec);
+		if (xrayRoot) {
+			const fragChk = xrayRoot.querySelector('input[type="checkbox"][name$=".fragment"]');
+			if (fragChk) {
+				["fragment_packets", "fragment_lengths", "fragment_delays", "fragment_maxSplit"].forEach(function(k) {
+					toggleFieldRow(xraySec, k, fragChk.checked);
+				});
+			}
+			const noiseChk = xrayRoot.querySelector('input[type="checkbox"][name$=".noise"]');
+			if (noiseChk) {
+				["noise_packet", "noise_delay"].forEach(function(k) {
+					toggleFieldRow(xraySec, k, noiseChk.checked);
+				});
+			}
+			const sniffChk = xrayRoot.querySelector('input[type="checkbox"][name$=".sniffing_override_dest"]');
+			if (sniffChk) {
+				toggleFieldRow(xraySec, "excluded_domains", sniffChk.checked);
+			}
+		}
+		const rwSel = document.querySelector('select[name$=".restart_week_mode"]');
+		if (rwSel) {
+			const wv = String(rwSel.value || "");
+			toggleFieldRow(null, "restart_time_mode", wv === "7" || wv === "1");
+			toggleFieldRow(null, "restart_interval_mode", wv === "8");
+		}
+	}
+
 	function evaluateLiveGuardrails() {
+		syncOtherPageDepends();
 		const box = document.getElementById("pw_sys_guardrail_box");
 		if (!box) return;
 
@@ -425,7 +504,13 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		mountSocksTab();
 		mountMaintainSections();
 		mountSystemGuardrailBox();
+		syncOtherPageDepends();
 		document.addEventListener("change", evaluateLiveGuardrails);
+		document.addEventListener("click", function(ev) {
+			if (ev.target && ev.target.closest && ev.target.closest("ul.cbi-tabmenu > li")) {
+				setTimeout(syncOtherPageDepends, 20);
+			}
+		});
 		document.addEventListener("input", function(ev) {
 			if (ev.target && ev.target.name && ev.target.name.indexOf("dns_coop_port") !== -1) {
 				evaluateLiveGuardrails();
@@ -500,11 +585,14 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 
 		const global = document.getElementById("cbi-<%=appname%>-" + global_id);
 		if (global) {
+			const editLink = '<a href="#" onclick="return to_edit_node(this, global_id);"><%:Edit%></a>';
 			document.querySelectorAll('.td[data-widget="nodes_listvalue"][data-name="_node"] > div').forEach(container => {
 				if (!container.querySelector('.shunt-node-placeholder')) {
 					const placeholder = document.createElement('div');
-					placeholder.className = 'shunt-node-placeholder';
-					placeholder.style.cssText = 'display:inline-flex; width:40px; flex-shrink:0;';
+					placeholder.className = 'node-actions shunt-node-placeholder';
+					placeholder.style.visibility = 'hidden';
+					placeholder.innerHTML = editLink;
+					container.classList.add('node-action-row');
 					container.appendChild(placeholder);
 				}
 			});
@@ -527,21 +615,21 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 					continue;
 				}
 
-				let html = '<a href="#" onclick="return to_edit_node(this, global_id);"><%:Edit%></a>';
+				const placeholder = node_select.parentElement.querySelector('.shunt-node-placeholder');
+				if (placeholder) {
+					placeholder.style.visibility = '';
+					continue;
+				}
+
+				let html = editLink;
 
 				const m = cbid.match(/\.node$/);
 				if (m) {
 					html += '<a href="<%=api.url("log")%>?type=node"><%:Log%></a>';
 				}
 
-				html = '<div class="node-actions" style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; margin-left:4px;">' + html + '</div>';
-
-				const placeholder = node_select.parentElement.querySelector('.shunt-node-placeholder');
-				if (placeholder) {
-					placeholder.innerHTML = html;
-				} else {
-					node_select.insertAdjacentHTML("beforeend", html);
-				}
+				node_select.classList.add('node-action-row');
+				node_select.insertAdjacentHTML("beforeend", '<div class="node-actions">' + html + '</div>');
 			}
 		}
 
@@ -569,10 +657,8 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 						html += '<a href="#" onclick="window.open(\'' + '<%=api.url("get_socks_log")%>?name=' + id.replace("cbi-<%=appname%>-", "") + '\', \'_blank\')"><%:Log%></a>';
 					}
 
-					node_select.insertAdjacentHTML("afterend",
-						'<div class="node-actions" style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; margin-left:4px;">'
-						+ html + '</div>'
-					);
+					node_select.parentElement.classList.add('node-action-row');
+					node_select.insertAdjacentHTML("afterend", '<div class="node-actions">' + html + '</div>');
 				} catch(err) {
 				}
 			}

@@ -296,6 +296,20 @@ function check_kernel_bypass_safety(shunt_node)
 	return true, "auto"
 end
 
+function is_cn_dns_fallback_enabled(shunt_node)
+	if type(shunt_node) == "string" then
+		shunt_node = api.uci_get_c(shunt_node)
+	end
+	if not shunt_node or api.is_returnhome_mode() then
+		return false
+	end
+	if (shunt_node.simple_takeover or "1") == "0" then
+		return (api.uci_get_c("@global[0]", "chn_list") or "direct") == "direct"
+	end
+	local mode = shunt_node.simple_kernel_bypass or "auto"
+	return (mode ~= "0" and mode ~= "disable")
+end
+
 function normalize_group(g)
 	return ""
 end
@@ -1988,8 +2002,8 @@ function build_singbox_simple(ctx)
 		end
 	end
 
-	-- Domestic DNS fallback (Outbound mode only): keep local CDN resolution for unmatched Chinese domains when default outbound is a proxy
-	if not is_returnhome and (node.simple_china_dns or "1") == "1" and final_outbound_tag ~= "direct" and final_outbound_tag ~= "block" then
+	-- Domestic DNS fallback (Outbound mode only): automatically follows Mainland IP Acceleration / routing preset when default outbound is a proxy
+	if is_cn_dns_fallback_enabled(node) and final_outbound_tag ~= "direct" and final_outbound_tag ~= "block" then
 		local cn_rs = {}
 		if not covered_dns_geosite["geolocation-cn"] then
 			local t1 = register_ruleset("geosite/geolocation-cn")
@@ -2459,7 +2473,7 @@ function build_xray_simple(ctx)
 		end
 	end
 
-	if not is_returnhome and (node.simple_china_dns or "1") == "1" and final_outbound_tag ~= "direct" and final_outbound_tag ~= "blackhole" then
+	if is_cn_dns_fallback_enabled(node) and final_outbound_tag ~= "direct" and final_outbound_tag ~= "blackhole" then
 		local cn_doms = {}
 		if not covered_dns_geosite["geolocation-cn"] then
 			cn_doms[#cn_doms + 1] = "geosite:geolocation-cn"
@@ -2525,7 +2539,7 @@ function ensure_singleton_shunt()
 		uci:set(cfg, SINGLETON_ID, "protocol", "_shunt")
 		uci:set(cfg, SINGLETON_ID, "shunt_mode", "simple")
 		uci:set(cfg, SINGLETON_ID, "simple_takeover", "1")
-		uci:set(cfg, SINGLETON_ID, "simple_china_dns", "1")
+		uci:set(cfg, SINGLETON_ID, "simple_kernel_bypass", "auto")
 		uci:set(cfg, SINGLETON_ID, "health_check_interval", DEFAULT_HEALTH_INTERVAL)
 		uci:set(cfg, SINGLETON_ID, "failback_tolerance", tostring(DEFAULT_FAILBACK_TOLERANCE))
 		uci:set(cfg, SINGLETON_ID, "ruleset_url_base", DEFAULT_RULESET_BASE)

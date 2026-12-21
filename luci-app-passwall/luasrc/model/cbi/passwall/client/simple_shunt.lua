@@ -420,8 +420,18 @@ local function add_option(class, option_name, option_title, option_desc)
 		if option_desc then
 			a.description = option_desc
 		end
-		a.cfgvalue = function(self, section)
-			return m:get(current_node_id, self.option)
+		if class == Flag then
+			a.cfgvalue = function(self, section)
+				local v = m:get(current_node_id, self.option)
+				if v ~= nil then
+					return v
+				end
+				return self.default
+			end
+		else
+			a.cfgvalue = function(self, section)
+				return m:get(current_node_id, self.option)
+			end
 		end
 		a.write = function(self, section, value)
 			return m:set(current_node_id, self.option, value)

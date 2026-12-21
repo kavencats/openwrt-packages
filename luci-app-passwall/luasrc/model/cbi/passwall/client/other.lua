@@ -72,6 +72,8 @@ local function detect_dns_backend_override(map_obj, sec)
 	return "auto"
 end
 
+api.ensure_singleton_sections()
+
 m = Map()
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
@@ -254,7 +256,6 @@ o.description = "<ul>"
 o = s_global:taboption("adv", Flag, "dns_redirect", translate("DNS Redirect"), translate("Force special DNS server to need proxy devices."))
 o.default = "1"
 o.rmempty = false
-o:depends("dns_coop_enable", false)
 
 o = s_global:taboption("adv", Flag, "dns_coop_enable", translate("External DNS Co-op Mode (AdGuardHome / MosDNS)"),
 	translate("Skip port-53 firewall hijacking and system Dnsmasq restarts, exposing PassWall's clean shunted DNS on a fixed local port so AdGuardHome / MosDNS can listen on port 53 and keep real LAN client IPs."))
@@ -269,7 +270,6 @@ o = s_global:taboption("adv", Value, "dns_coop_port", translate("Fixed Shunt DNS
 o.datatype = "port"
 o.default = "1153"
 o.placeholder = "1153"
-o:depends("dns_coop_enable", true)
 
 if has_singbox or has_xray then
 	o = s_global:taboption("adv", Value, "remote_dns_client_ip", translate("EDNS Client Subnet"))
@@ -516,9 +516,6 @@ if not api.is_returnhome_mode() then
 		translate("When IPv6 TProxy is off, keep domestic IPv6 direct at full speed while rejecting unproxied overseas IPv6 so clients fall back to proxied IPv4 in <1ms without leaking your real ISP location."))
 	o.default = "1"
 	o.rmempty = false
-	if has_tproxy and has_ipv6_tproxy then
-		o:depends("ipv6_tproxy", false)
-	end
 
 	o = s:option(Flag, "webrtc_leak_guard", translate("WebRTC Real-IP Leak Protection"),
 		translate("Prevent overseas web pages from discovering your real domestic WAN IP via public STUN servers, without interrupting voice or video calls."))
@@ -570,20 +567,16 @@ if has_xray then
 	o:value("1-2", "1-2")
 	o:value("1-3", "1-3")
 	o:value("1-5", "1-5")
-	o:depends("fragment", true)
 
 	o = s_xray:option(Value, "fragment_lengths", translate("Fragment Length"), translate("Fragmented packet length (byte)"))
 	o.default = "3-5,6-8,10-20"
-	o:depends("fragment", true)
 
 	o = s_xray:option(Value, "fragment_delays", translate("Fragment Delay"), translate("Fragmentation interval (ms)"))
 	o.default = "10-20"
-	o:depends("fragment", true)
 
 	o = s_xray:option(Value, "fragment_maxSplit", translate("Max Split"), translate("Limit the maximum number of splits."))
 	o.datatype = "or(uinteger,portrange)"
 	o.default = "3-6"
-	o:depends("fragment", true)
 
 	o = s_xray:option(Flag, "noise", translate("Noise"), translate("UDP noise, Under some circumstances it can bypass some UDP based protocol restrictions."))
 	o.default = 0
@@ -592,12 +585,10 @@ if has_xray then
 		translate("Random padding byte length or range (e.g. 10-30). Applies to mKCP and XHTTP (HTTP/3) UDP connections."))
 	o.datatype = "or(uinteger,portrange)"
 	o.default = "10-30"
-	o:depends("noise", true)
 
 	o = s_xray:option(Value, "noise_delay", translate("Delay (ms)"))
 	o.datatype = "or(uinteger,portrange)"
 	o.default = "10-20"
-	o:depends("noise", true)
 
 	o = s_xray:option(Flag, "sniffing_override_dest", translate("Override the connection destination address"))
 	o.default = 0
@@ -616,7 +607,6 @@ if has_xray then
 			self.map:set(section, "excluded_mod", tostring(os.time()))
 		end
 	end
-	o:depends({sniffing_override_dest = true})
 
 	o = s_xray:option(Value, "buffer_size", translate("Buffer Size"), translate("Buffer size for every connection (kB)"))
 	o.datatype = "uinteger"
@@ -662,8 +652,6 @@ o.default = "04:00"
 o.placeholder = "04:00"
 o.datatype = "timehhmm"
 o.forcewrite = true
-o:depends("restart_week_mode", "7")
-o:depends("restart_week_mode", "1")
 o.cfgvalue = function(self, section)
 	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
 	if v == "" then return "04:00" end
@@ -677,7 +665,6 @@ o:value("12", translate("Every 12 hours"))
 o:value("24", translate("Every 24 hours"))
 o.default = "12"
 o.forcewrite = true
-o:depends("restart_week_mode", "8")
 o.cfgvalue = function(self, section)
 	local v = tostring(self.map:get(section, self.option) or "")
 	return (v == "6" or v == "12" or v == "24") and v or "12"
@@ -711,9 +698,10 @@ o = s_srv:option(Flag, "show_server_menu", translate("Pin Server-Side to Top Men
 o.default = "0"
 o.rmempty = false
 o.write = function(self, section, value)
-	Flag.write(self, section, value)
-	if tostring(value or "0") ~= orig_show_srv_menu then
-		api.remove("/tmp/luci-*")
+	local nv = (tostring(value or "0") == "1") and "1" or "0"
+	Flag.write(self, section, nv)
+	if nv ~= orig_show_srv_menu then
+		self.map.pw_menu_changed = true
 	end
 end
 

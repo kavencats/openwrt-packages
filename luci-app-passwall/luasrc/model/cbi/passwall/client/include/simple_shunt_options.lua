@@ -151,7 +151,7 @@ local function add_params_divider(key, title, desc, is_first)
 	return d
 end
 
-add_params_divider("_div_spl_core", translate("Core & Traffic Takeover"), translate("Engine selection, full traffic/DNS takeover, and domestic Direct DNS"), true)
+add_params_divider("_div_spl_core", translate("Core & Traffic Takeover"), translate("Engine selection, full traffic/DNS takeover, and mainland IP kernel acceleration"), true)
 
 if data.show_core_type then
 	local core_o = add_option(ListValue, "type", translate("Shunt Core"),
@@ -169,17 +169,11 @@ o.rmempty = false
 
 if not is_returnhome then
 	o = add_option(ListValue, "simple_kernel_bypass", translate("Mainland IP Acceleration"),
-		translate("Bypass the proxy core in firewall for mainland China IPs so domestic traffic forwards directly in kernel (and hits Flowtable / HWNAT / NSS acceleration when available) with near-zero CPU overhead."))
+		translate("Bypass the proxy core in firewall for mainland China IPs so domestic traffic forwards directly in kernel (Flowtable / HWNAT / NSS ready) with near-zero CPU overhead, and automatically keep Direct DNS fallback for unmatched domestic domains."))
 	o:value("auto", translate("Smart Enable (Recommended — Auto-detect L7 rule conflicts)"))
 	o:value("1", translate("Force Enable"))
 	o:value("0", translate("Disable (Route all via core)"))
 	o.default = "auto"
-	o.rmempty = false
-	o:depends("simple_takeover", true)
-
-	o = add_option(Flag, "simple_china_dns", translate("Direct DNS for domestic domains"),
-		translate("Resolve unmatched mainland China domains (geosite:geolocation-cn / cn) via Direct DNS to preserve local CDN addresses. Explicit shunt rules below take precedence."))
-	o.default = "1"
 	o.rmempty = false
 end
 

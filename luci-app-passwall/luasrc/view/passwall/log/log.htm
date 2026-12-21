@@ -386,17 +386,17 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			}
 		}
 
-		var targetVal = r.host || r.dip || (r.dst || "").replace(/:\d+$/, "");
+		var targetVal = pwExtractCleanHost(r.host || r.dip || r.dst || "");
 		var html = "";
 		if (targetVal) {
 			html += '<div class="pw-pin-sec-title"><%:Pin Destination%>: ' + pwEsc(targetVal) + '</div>'
 				+ '<div class="pw-pin-btns">'
-				+ '<button type="button" class="pw-bare-btn pw-pin-chip" onclick="pwExecQuickPin(\'domain\', \'' + pwEsc(targetVal) + '\', \'direct\', \'\', false)">→ <%:Direct%></button>'
-				+ '<button type="button" class="pw-bare-btn pw-pin-chip" onclick="pwExecQuickPin(\'domain\', \'' + pwEsc(targetVal) + '\', \'proxy\', \'\', false)">→ <%:Proxy%></button>'
-				+ '<button type="button" class="pw-bare-btn pw-pin-chip" onclick="pwExecQuickPin(\'domain\', \'' + pwEsc(targetVal) + '\', \'block\', \'\', false)">🚫 <%:Block%></button>'
+				+ '<button type="button" class="pw-bare-btn pw-pin-chip" data-kind="domain" data-val="' + pwEsc(targetVal) + '" data-pol="direct" onclick="pwExecQuickPinEl(this, false)">→ <%:Direct%></button>'
+				+ '<button type="button" class="pw-bare-btn pw-pin-chip" data-kind="domain" data-val="' + pwEsc(targetVal) + '" data-pol="proxy" onclick="pwExecQuickPinEl(this, false)">→ <%:Proxy%></button>'
+				+ '<button type="button" class="pw-bare-btn pw-pin-chip" data-kind="domain" data-val="' + pwEsc(targetVal) + '" data-pol="block" onclick="pwExecQuickPinEl(this, false)">🚫 <%:Block%></button>'
 				+ '</div>';
 			if (pwShuntRulesList.length > 0) {
-				html += '<select class="cbi-input-select" style="width:100% !important;margin:0 !important;font-size:12px;" onchange="if(this.value)pwExecQuickPin(\'domain\', \'' + pwEsc(targetVal) + '\', this.value, \'\', false)">'
+				html += '<select class="cbi-input-select" style="width:100% !important;margin:0 !important;font-size:12px;" data-kind="domain" data-val="' + pwEsc(targetVal) + '" onchange="if(this.value){this.setAttribute(\'data-pol\',this.value);pwExecQuickPinEl(this, false);}">'
 					+ '<option value=""><%:Add to Shunt Channel...%></option>';
 				pwShuntRulesList.forEach(function(sr) {
 					html += '<option value="rule:' + pwEsc(sr.id) + '">→ ' + pwEsc(sr.remarks) + '</option>';
@@ -410,8 +410,8 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			var devLabel = r.src_name || r.src_ip || devTok;
 			html += '<div class="pw-pin-sec-title" style="margin-top:4px;padding-top:6px;border-top:1px dashed rgba(127,127,127,0.24);"><%:Pin Source Device%>: ' + pwEsc(devLabel) + '</div>'
 				+ '<div class="pw-pin-btns">'
-				+ '<button type="button" class="pw-bare-btn pw-pin-chip" onclick="pwExecQuickPin(\'device\', \'' + pwEsc(devTok) + '\', \'direct\', \'' + pwEsc(devLabel) + '\', false)">🖥 <%:Device Direct%></button>'
-				+ '<button type="button" class="pw-bare-btn pw-pin-chip" onclick="pwExecQuickPin(\'device\', \'' + pwEsc(devTok) + '\', \'proxy\', \'' + pwEsc(devLabel) + '\', false)">🖥 <%:Device Proxy%></button>'
+				+ '<button type="button" class="pw-bare-btn pw-pin-chip" data-kind="device" data-val="' + pwEsc(devTok) + '" data-pol="direct" data-dev="' + pwEsc(devLabel) + '" onclick="pwExecQuickPinEl(this, false)">🖥 <%:Device Direct%></button>'
+				+ '<button type="button" class="pw-bare-btn pw-pin-chip" data-kind="device" data-val="' + pwEsc(devTok) + '" data-pol="proxy" data-dev="' + pwEsc(devLabel) + '" onclick="pwExecQuickPinEl(this, false)">🖥 <%:Device Proxy%></button>'
 				+ '</div>';
 		}
 
@@ -425,6 +425,31 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		var top = (rect.bottom + popH + 10 <= window.innerHeight) ? (rect.bottom + 4) : Math.max(8, rect.top - popH - 4);
 		pop.style.left = left + "px";
 		pop.style.top = top + "px";
+	};
+
+	function pwExtractCleanHost(raw) {
+		var s = String(raw == null ? "" : raw).trim();
+		if (!s) return "";
+		if (s.charAt(0) === "[") {
+			var m = s.match(/^\[([^\]]+)\]/);
+			return m ? m[1] : s;
+		}
+		var firstColon = s.indexOf(":");
+		if (firstColon !== -1 && s.indexOf(":", firstColon + 1) === -1) {
+			return s.replace(/:\d+$/, "");
+		}
+		return s;
+	}
+
+	window.pwExecQuickPinEl = function(el, fromDiag) {
+		if (!el) return;
+		window.pwExecQuickPin(
+			el.getAttribute("data-kind") || "domain",
+			el.getAttribute("data-val") || "",
+			el.getAttribute("data-pol") || "proxy",
+			el.getAttribute("data-dev") || "",
+			!!fromDiag
+		);
 	};
 
 	window.pwJumpDiagTarget = function(target) {
@@ -472,7 +497,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				dstHtml += '<div style="font-size:11px;opacity:0.68;">' + pwEsc(r.dip) + '</div>';
 			}
 			var outCls = r.is_direct ? "pw-pill-slate" : "pw-pill-blue";
-			var diagTarget = r.host || r.dip || (r.dst || "").replace(/:\d+$/, "");
+			var diagTarget = pwExtractCleanHost(r.host || r.dip || r.dst || "");
 			var actBtns = '<div style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">';
 			if (diagTarget) {
 				actBtns += '<button type="button" class="btn cbi-button cbi-button-neutral" style="padding:1px 7px;font-size:11.5px;margin:0 !important;" title="<%:Diagnose%>" data-dt="' + pwEsc(diagTarget) + '" onclick="pwJumpDiagTarget(this.getAttribute(&quot;data-dt&quot;))">🔍</button>';
@@ -553,7 +578,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			var chSelectHtml = "";
 			var rulesArr = res.shunt_rules || pwShuntRulesList || [];
 			if (rulesArr.length > 0) {
-				chSelectHtml = '<select class="cbi-input-select" style="width:auto !important;min-width:170px;margin:0 !important;font-size:12px;" onchange="if(this.value)pwExecQuickPin(\'domain\', \'' + pwEsc(res.target) + '\', this.value, \'\', true)">'
+				chSelectHtml = '<select class="cbi-input-select" style="width:auto !important;min-width:170px;margin:0 !important;font-size:12px;" data-kind="domain" data-val="' + pwEsc(res.target) + '" onchange="if(this.value){this.setAttribute(\'data-pol\',this.value);pwExecQuickPinEl(this, true);}">'
 					+ '<option value=""><%:Pin to Shunt Channel...%></option>';
 				rulesArr.forEach(function(sr) {
 					chSelectHtml += '<option value="rule:' + pwEsc(sr.id) + '">→ ' + pwEsc(sr.remarks) + '</option>';
@@ -587,9 +612,9 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				+ '<span id="pw_diag_pin_feedback" class="pw-pill pw-pill-green" style="display:none;"></span>'
 				+ '</div>'
 				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">'
-				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwExecQuickPin(\'domain\', \'' + pwEsc(res.target) + '\', \'direct\', \'\', true)">→ <%:Pin Direct%></button>'
-				+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="pwExecQuickPin(\'domain\', \'' + pwEsc(res.target) + '\', \'proxy\', \'\', true)">→ <%:Pin Proxy%></button>'
-				+ '<button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;" onclick="pwExecQuickPin(\'domain\', \'' + pwEsc(res.target) + '\', \'block\', \'\', true)">🚫 <%:Pin Block%></button>'
+				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" data-kind="domain" data-val="' + pwEsc(res.target) + '" data-pol="direct" onclick="pwExecQuickPinEl(this, true)">→ <%:Pin Direct%></button>'
+				+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" data-kind="domain" data-val="' + pwEsc(res.target) + '" data-pol="proxy" onclick="pwExecQuickPinEl(this, true)">→ <%:Pin Proxy%></button>'
+				+ '<button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;" data-kind="domain" data-val="' + pwEsc(res.target) + '" data-pol="block" onclick="pwExecQuickPinEl(this, true)">🚫 <%:Pin Block%></button>'
 				+ chSelectHtml
 				+ '</div></div>';
 		});
